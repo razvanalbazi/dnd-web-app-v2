@@ -150,9 +150,29 @@ test('Privater Kartenimport und feldweise öffentliche Pixel bleiben getrennt',a
 
     const grid=display.locator('.grid')
     const originalGrid=await grid.evaluate(node=>getComputedStyle(node).backgroundSize)
-    await display.getByText('Kartenansicht',{exact:true}).focus()
-    await display.keyboard.press('Enter')
+    const summary=display.getByText('Kartenansicht',{exact:true})
+    const panel=display.locator('.display-map-controls')
+    const caption=display.locator('.map > strong')
     const controls=display.getByRole('group',{name:'Lokale Kartenansicht'})
+    const expectClearCaption=async()=>{
+      const panelBox=await panel.boundingBox()
+      const captionBox=await caption.boundingBox()
+      expect(panelBox).not.toBeNull()
+      expect(captionBox).not.toBeNull()
+      expect(panelBox!.y+panelBox!.height).toBeLessThan(captionBox!.y)
+    }
+    for(const [width,height] of [[1280,720],[1920,1080]]){
+      await display.setViewportSize({width,height})
+      await expect(controls).toBeHidden()
+      await expectClearCaption()
+      await summary.focus()
+      await display.keyboard.press('Enter')
+      await expect(controls).toBeVisible()
+      await expectClearCaption()
+      await display.keyboard.press('Enter')
+    }
+    await display.setViewportSize({width:1280,height:720})
+    await summary.click()
     await controls.getByRole('button',{name:'Vergrößern',exact:true}).click()
     await controls.getByRole('button',{name:'Nach rechts drehen',exact:true}).click()
     await expect(controls.getByText('125 % · 90°')).toBeVisible()

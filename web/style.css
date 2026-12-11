@@ -39,7 +39,7 @@
 .projected-handout p{white-space:pre-wrap;color:inherit;font:inherit}
 
 .projection.live .map {container-type:size}
-.display-map-controls {position:fixed;left:1rem;bottom:1rem;z-index:2;max-width:calc(100% - 7rem);text-align:left;color:var(--text);background:#101719;border:1px solid var(--line);border-radius:6px}
+.display-map-controls {position:fixed;left:1rem;top:1rem;z-index:2;max-width:calc(100% - 7rem);text-align:left;color:var(--text);background:#101719;border:1px solid var(--line);border-radius:6px}
 .display-map-controls summary {padding:0 .75rem;font-size:.85rem}
 .display-map-controls>div {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;padding:0 .65rem .65rem}
 .display-map-controls button {margin:0}
