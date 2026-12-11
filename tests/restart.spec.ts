@@ -26,6 +26,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const unused=await(await post(prefix+'/invite',{})).json()
   const screen=await(await post(prefix+'/projection',{action:'invite'})).json()
   await post('/api/display/join',screen)
+  const {id:itemId}=await(await post(prefix+'/items',{requestId:crypto.randomUUID(),name:'Messinglaterne',description:'Eine kleine Reiselaterne.'})).json()
+  const grant={requestId:crypto.randomUUID(),itemId,characterId:detail.characters[0].id,quantity:2}
+  expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -42,6 +45,8 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   await post('/api/login',{key:readFileSync(join(restored,'dm-key'),'utf8')})
   const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
-  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12})
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:2}]})
+  expect((await post(prefix+'/grants',grant)).status()).toBe(204)
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({inventory:[{name:'Messinglaterne',quantity:2}]})
  }finally{await stop()}
 })

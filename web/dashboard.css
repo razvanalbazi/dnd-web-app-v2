@@ -268,3 +268,13 @@
 .fighter-portrait { display:grid; place-items:center; width:1.7rem; height:2.1rem; overflow:hidden; border:1px solid #495454; border-radius:.32rem; color:#e2cfab; }
 .fighter-portrait img { width:100%; height:100%; object-fit:cover; }
 .dm-initiative .initiative-value { width:1.45rem; border:0; }
+
+.inventory-workbench { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1.2rem; }
+.dm-workspace .inventory-form { display:flex; flex-direction:column; align-items:stretch; gap:.8rem; border-top:1px solid var(--edge); padding-top:.85rem; }
+.inventory-form fieldset { display:grid; gap:.75rem; margin:0; border:0; padding:0; }
+.inventory-form h4 { margin:0; font:500 1.13rem/1.4 Georgia, serif; }
+.inventory-form fieldset label { margin:0; }
+.inventory-form textarea { resize:vertical; }
+.inventory-form > button { align-self:flex-start; margin-top:auto; }
+.inventory-description,.inventory-form [role=status] { font-size:.83rem; overflow-wrap:anywhere; }
+.inventory-recipient { display:grid; gap:.65rem; grid-template-columns:minmax(0,1fr) 5.5rem; }

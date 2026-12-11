@@ -1,3 +1,4 @@
+import {inventoryFor} from './inventory.ts'
 import {loadDetails} from './sheets.ts'
 import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
@@ -27,7 +28,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const id=req.params.campaign
     const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
     if(!campaign)return res.code(404).send()
-    return {...campaign,characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=?').all(id).map(row=>({...row,details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
+    return {...campaign,characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=? ORDER BY rowid').all(id).map(row=>({...row,details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
   })
   app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
     if(!name(req.body?.name))return res.code(400).send()
@@ -84,6 +85,6 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const row=db.prepare('SELECT m.name AS player,c.name AS campaign,h.name AS hero,h.hp,h.archetype,h.level,h.id AS characterId FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
     if(!row)return res.code(401).send()
     const {characterId,...sheet}=row
-    return {...sheet,details:characterId?loadDetails(db,String(characterId)):null}
+    return {...sheet,details:characterId?loadDetails(db,String(characterId)):null,inventory:characterId?inventoryFor(db,String(characterId)):[]}
   })
 }

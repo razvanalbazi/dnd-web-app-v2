@@ -2,9 +2,10 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { PlayerTurn } from './player-turn.js'
 import { attributes, type Details } from '../shared/sheet.js'
 
-type Sheet = { player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Item = {id:string,name:string,description:string,quantity:number}
+type Sheet = { inventory:Item[]; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
-const sections = new Set(['figur','werte','faehigkeiten'])
+const sections = new Set(['figur','werte','faehigkeiten','inventar'])
 function invitation() {
   const fragment=location.hash.slice(1)
   return sections.has(fragment)?'':fragment
@@ -72,7 +73,12 @@ export function Player() {
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
       })}</dl></section>
       <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3>{sheet.details.abilities.length?sheet.details.abilities.map((a,i)=><div className="ability-row" key={i}><p><strong>{a.name}</strong> · {a.remaining}/{a.maximum}</p><p>{a.description}</p>{!!a.attackBonus&&<p>Angriffsbonus +{a.attackBonus}</p>}</div>):<p>Keine Fähigkeiten eingetragen.</p>}</section></>}
-      <nav className="player-nav" aria-label="Charakterbereiche">{[['figur','◇','Figur'],['werte','▦','Werte'],['faehigkeiten','✧','Fähigkeiten']].map(([id,icon,label])=><a key={id} aria-current={section===id?'location':undefined} href={'#'+id} onClick={event=>{event.preventDefault();const panel=document.getElementById(id);panel?.focus({preventScroll:true});panel?.scrollIntoView();setSection(id)}}><span aria-hidden="true">{icon}</span>{label}</a>)}</nav>
+      <section id="inventar" tabIndex={-1} className="player-panel" aria-label="Inventar"><h3>Inventar</h3>
+        {sheet.inventory.length ? <ul className="carried-items">{sheet.inventory.map(item=>
+          <li key={item.id}><details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span></summary>
+            <p>{item.description || 'Keine Beschreibung hinterlegt.'}</p></details></li>)}</ul> : <p>Dein Inventar ist leer.</p>}
+      </section>
+      <nav className="player-nav" aria-label="Charakterbereiche">{[['figur','◇','Figur'],['werte','▦','Werte'],['faehigkeiten','✧','Fähigkeiten'],['inventar','▧','Inventar']].map(([id,icon,label])=><a key={id} aria-current={section===id?'location':undefined} href={'#'+id} onClick={event=>{event.preventDefault();const panel=document.getElementById(id);panel?.focus({preventScroll:true});panel?.scrollIntoView();setSection(id)}}><span aria-hidden="true">{icon}</span>{label}</a>)}</nav>
       </>:<p>Die Spielleitung weist dir einen Charakter zu.</p>}
       <button className="quiet" onClick={()=>setReload(n=>n+1)}>Charakter aktualisieren</button></>}
       <p role="status">{message}</p></div>

@@ -1,3 +1,4 @@
+import {Inventory} from './inventory.js'
 import './dashboard.css'
 import {SheetEditor} from './sheets.js'
 import type {Details} from '../shared/sheet.js'
@@ -69,6 +70,7 @@ export function Campaigns(){
  const pages=[
   {id:'dm-play',label:'Spielleitung',symbol:'◈'},
   {id:'dm-party',label:'Charaktere',symbol:'♧'},
+  {id:'dm-inventory',label:'Gegenstände',symbol:'▧'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
   {id:'dm-library',label:'Kampagnen',symbol:'▤'}
  ]
@@ -106,6 +108,7 @@ export function Campaigns(){
      </div>)}</div>
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>
+    <Inventory id={active.id} characters={active.characters}/>
     <section id="dm-access" className="dm-admin-section"><h3>Spielerzugänge</h3>
      <div className="dm-controls"><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>
       <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button></div>
