@@ -1,8 +1,8 @@
-import {effectiveArmor,type ConditionArmor} from '../shared/combat.js'
+import {effectiveArmor,type BossPhase,type ConditionArmor} from '../shared/combat.js'
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
+type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {
   fighters:Fighter[]
   turn:number
@@ -24,6 +24,17 @@ function NumberField({label,name,value,min,max}:{
   label:string,name:string,value:number,min:number,max:number
 }) {
   return <label>{label}<input name={name} type="number" required min={min} max={max} defaultValue={value}/></label>
+}
+
+function BossSetup({index,suffix}:{index:number,suffix:string}){
+  const [enabled,setEnabled]=useState(false)
+  return <div><label><input type="checkbox" name={'bossEnabled'+index} checked={enabled}
+    onChange={e=>setEnabled(e.target.checked)}/>Bossphase konfigurieren{suffix}</label>
+    {enabled&&<><label>Phasenname{suffix}<input required name={'bossName'+index} maxLength={48}/></label>
+      <NumberField label={'LP-Schwelle'+suffix} name={'bossThreshold'+index} value={1} min={1} max={9998}/>
+      <NumberField label={'RK-Änderung der Phase'+suffix} name={'bossArmor'+index} value={0} min={-5} max={5}/>
+      <small>Die Schwelle muss unter den Start-LP liegen.</small></>}
+  </div>
 }
 
 export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], changed:()=>Promise<void>}) {
@@ -81,6 +92,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
     const action=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value
     const number=(key:string)=>Number(data.get(key))
     const enemies=data.getAll('enemy').map((name,index)=>({
+      ...(data.has('bossEnabled'+index)?{bossPhase:{name:data.get('bossName'+index),threshold:number('bossThreshold'+index),armorDelta:number('bossArmor'+index)}}:{}),
       name, hp:Number(data.getAll('hp')[index]), armor:Number(data.getAll('armor')[index]),
       initiative:Number(data.getAll('enemyInitiative')[index]), portrait:data.getAll('enemyPortrait')[index]||null
     }))
@@ -90,6 +102,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
       hp:number('hp'), armor:number('armor'), target:data.get('target'), roll:number('roll'),
       modifier:number('modifier'), amount:number('amount'), reason:data.get('reason'), condition:data.get('condition'),
       ...(action==='condition-add'?{armorDelta:number('armorDelta')}:{}),
+      ...(action==='boss-override'?{enabled:data.get('phaseEnabled')==='true'}:{}),
       ...(action==='player-actions'?{enabled:!battle?.playerActionsEnabled}:{})
     }
     setBusy(true)
@@ -149,6 +162,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
             <NumberField label={'Gegner-LP'+suffix} name="hp" value={10} min={1} max={9999}/>
             <NumberField label={'Gegner-Rüstungsklasse'+suffix} name="armor" value={10} min={1} max={50}/>
             <PortraitField name="enemyPortrait" label={'Porträt Gegner'+suffix}/>
+            <BossSetup index={i} suffix={suffix}/>
           </div>
         })}
         <div className="dm-roster-controls">
@@ -214,6 +228,19 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
         <button className="action-primary" disabled={busy} value="damage">Schaden anwenden</button>
       </form>}
       <div className="dm-battle-footer">
+        {battle.fighters.some(f=>f.bossPhase)&&<details><summary>Bossphasen</summary>
+          {battle.fighters.map(f=>{
+            const phase=f.bossPhase
+            if(!phase)return null
+            return <form key={f.id} onSubmit={submit}>
+              <strong>{f.name} · {phase.name}</strong>
+              <p>{phase.active?'Aktiv':phase.triggered?'Deaktiviert':'Bereit'} · Schwelle {phase.threshold} LP · RK {phase.armorDelta>0?'+':''}{phase.armorDelta} · RK gesamt {effectiveArmor(f)}</p>
+              <input type="hidden" name="target" value={f.id}/><input type="hidden" name="phaseEnabled" value={String(!phase.active)}/>
+              <label>Grund der Phasenkorrektur<input required name="reason" maxLength={200}/></label>
+              <button disabled={busy} value="boss-override">{phase.active?'Bossphase deaktivieren':'Bossphase aktivieren'}</button>
+            </form>
+          })}
+        </details>}
         <details><summary>Zustände</summary>
           <form onSubmit={submit}><label>Teilnehmer<select aria-label="Teilnehmer für Zustand" name="target">{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
           <label>Zustandsname<input required name="condition" maxLength={48}/></label><NumberField label="Rüstungsklassenänderung" name="armorDelta" value={0} min={-5} max={5}/><button disabled={busy} value="condition-add">Zustand hinzufügen</button></form>

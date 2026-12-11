@@ -3,10 +3,10 @@ import {resourceFor,spellModifier,spendAbility} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
-import { attackHits,effectiveArmor,type ConditionArmor } from '../shared/combat.ts'
+import { attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type ConditionArmor } from '../shared/combat.ts'
 import { loadDetails } from './sheets.ts'
 
-type Fighter = {id:string, name:string, hp:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
+type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
 type PlayerAttack = {actor:string, target:string, hit:boolean, origin:'dm'|'player'}
 type Battle = {
   revision:number, turn:number, fighters:Fighter[], pending:string|null,
@@ -106,6 +106,7 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     target.hp=Math.max(0,before-body.amount!)
     battle.pending=null
     battle.log.push(target.name+': '+before+' → '+target.hp+' LP · Schaden '+body.amount+' ('+actor.name+')')
+    enterBossPhaseAfterDamage(target,before,battle.log)
   }
   battle.revision++
   db.prepare('UPDATE battles SET state=? WHERE campaign=?').run(JSON.stringify(battle),who.campaign)

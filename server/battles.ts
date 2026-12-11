@@ -1,10 +1,10 @@
 import {combatGear} from './equipment.ts'
-import {attackHits,effectiveArmor,type ConditionArmor} from '../shared/combat.ts'
+import {attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
-type EnemyInput={name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
-type Fighter={startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
+type EnemyInput={bossPhase?:BossPhaseConfig,name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
+type Fighter={bossPhase?:BossPhase,startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
 type Battle={acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
 type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
@@ -18,7 +18,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
  const withGear=(b:Battle|null)=>b?{...b,fighters:b.fighters.map(f=>({...f,...combatGear(db,f)}))}:null
  const read=(id:string):Battle|null=>{const row=db.prepare('SELECT state FROM battles WHERE campaign=?').get(id);return row?JSON.parse(String(row.state)):null}
  app.get<{Params:{campaign:string}}>(url,(req)=>({battle:withGear(read(req.params.campaign)),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
- app.post<{Params:{campaign:string},Body:Input}>(url,(req,res)=>{
+ app.post<{Params:{campaign:string},Body:Input}>(url,{bodyLimit:32768},(req,res)=>{
   const id=req.params.campaign,b=req.body
   if(!b||typeof b.requestId!=='string'||!/^[-a-f0-9]{36}$/.test(b.requestId))return res.code(400).send()
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
@@ -33,7 +33,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
    if(b.action==='start'){
     if(battle || !Array.isArray(b.heroes) || b.heroes.length<1 || b.heroes.length>12 ||
        new Set(b.heroes).size!==b.heroes.length || !Array.isArray(b.initiatives))throw new RangeError()
-    const enemies=b.enemies===undefined
+    const enemies:EnemyInput[]=b.enemies===undefined
       ? [{name:b.enemy,hp:b.hp,armor:b.armor,initiative:b.initiatives[b.heroes.length]}]
       : b.enemies
     if(!Array.isArray(enemies)||!enemies.length||enemies.length>12||
@@ -51,7 +51,12 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
     for(const [i,enemy] of enemies.entries()){
       if(!enemy||typeof enemy.name!=='string'||!enemy.name.trim()||enemy.name.length>100||
         !integer(enemy.hp,1,9999)||!integer(enemy.armor,1,50)||enemy.initiative!==b.initiatives[b.heroes.length+i]||!validPortrait(enemy.portrait))throw new RangeError()
-      fighters.push({id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
+      const phase=enemy.bossPhase
+      if(phase!==undefined && (!phase||typeof phase!=='object'||Object.keys(phase).some(k=>!['name','threshold','armorDelta'].includes(k))||
+        typeof phase.name!=='string'||!phase.name.trim()||phase.name.length>48||/[\p{Cc}\p{Cf}]/u.test(phase.name)||
+        !integer(phase.threshold,1,enemy.hp-1)||!integer(phase.armorDelta,-5,5)))throw new RangeError()
+      fighters.push({...(phase?{bossPhase:{name:phase.name.trim(),threshold:phase.threshold,armorDelta:phase.armorDelta,active:false,triggered:false}}:{}),
+        id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
     }
     battle={fighters:fighters.sort((a,b)=>b.initiative-a.initiative),turn:0,round:1,revision,pending:null,log:['Begegnung begonnen.']}
    }else{
@@ -78,6 +83,14 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       const hit=attackHits(b.roll,modifier,effectiveArmor({...target,...combatGear(db,target)}))
       battle.playerAttack={actor:actor.id,target:target.id,hit,origin:'dm'}
       battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+modifier+' = '+(b.roll+modifier)+(hit?' · Treffer':' · verfehlt'));break
+     }
+     case 'boss-override':{
+      if(!target||target.hero||!target.bossPhase||typeof b.enabled!=='boolean'||typeof b.reason!=='string'||
+        !b.reason.trim()||b.reason.length>200||/[\p{Cc}\p{Cf}]/u.test(b.reason))throw new RangeError()
+      target.bossPhase.active=b.enabled
+      target.bossPhase.triggered=true
+      battle.log.push(target.name+' · Bossphase '+target.bossPhase.name+(b.enabled?' aktiviert':' deaktiviert')+' · DM-Korrektur: '+b.reason.trim())
+      break
      }
      case 'condition-add':
      case 'condition-remove': {
@@ -113,7 +126,9 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       target.hp=b.action==='damage'?Math.max(0,target.hp-b.amount):b.amount
       if(b.action==='damage')battle.pending=null
       if(target.hero)db.prepare('UPDATE characters SET hp=? WHERE id=? AND campaign=?').run(target.hp,target.id,id)
-      battle.log.push(target.name+': '+before+' → '+target.hp+' LP · '+(b.action==='damage'?'Schaden '+b.amount:'Korrektur: '+b.reason.trim()));break
+      battle.log.push(target.name+': '+before+' → '+target.hp+' LP · '+(b.action==='damage'?'Schaden '+b.amount:'Korrektur: '+b.reason.trim()))
+      if(b.action==='damage')enterBossPhaseAfterDamage(target,before,battle.log)
+      break
      }
      case 'finish':battle.log.push('Begegnung abgeschlossen.');break
      case 'next':

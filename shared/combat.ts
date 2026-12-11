@@ -1,6 +1,16 @@
+export type BossPhaseConfig={name:string,threshold:number,armorDelta:number}
+export type BossPhase=BossPhaseConfig & {active:boolean,triggered:boolean}
+
+export function enterBossPhaseAfterDamage(target:{name:string,hp:number,bossPhase?:BossPhase},before:number,log:string[]){
+  const phase=target.bossPhase
+  if(!phase||phase.triggered||target.hp>=before||target.hp>phase.threshold)return
+  phase.active=true
+  phase.triggered=true
+  log.push(target.name+' · Bossphase aktiviert: '+phase.name+' ('+target.hp+' LP)')
+}
 export type ConditionArmor={name:string,delta:number}
-export function effectiveArmor(target:{armor:number,equipmentArmor?:number,conditionArmor?:ConditionArmor[]}):number{
-  return (target.conditionArmor??[]).reduce((armor,effect)=>armor+effect.delta,target.armor+(target.equipmentArmor??0))
+export function effectiveArmor(target:{armor:number,bossPhase?:BossPhase,equipmentArmor?:number,conditionArmor?:ConditionArmor[]}):number{
+  return (target.conditionArmor??[]).reduce((armor,effect)=>armor+effect.delta,target.armor+(target.equipmentArmor??0)+(target.bossPhase?.active?target.bossPhase.armorDelta:0))
 }
 
 export function attackHits(roll:number, modifier:number, armor:number):boolean {
