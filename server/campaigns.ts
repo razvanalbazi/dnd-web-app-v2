@@ -86,6 +86,6 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const row=db.prepare('SELECT m.name AS player,c.id AS campaignId,c.name AS campaign,h.name AS hero,h.hp,h.archetype,h.level,h.id AS characterId FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
     if(!row)return res.code(401).send()
     const {characterId,campaignId,...sheet}=row
-    return {...sheet,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
+    return {...sheet,characterId,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
   })
 }

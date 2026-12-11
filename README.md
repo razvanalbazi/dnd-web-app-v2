@@ -49,3 +49,7 @@ Eine lokale PNG-Karte darf bis zu 8 MiB, höchstens 2048 Pixel pro Seite und ins
 Unter „Handout“ Titel und Text anlegen. „Für zugewiesene Spieler freigeben“ zeigt die gespeicherte Fassung im Player Companion derselben Kampagne. Weitere Bearbeitungen bleiben bis zur nächsten Freigabe privat. „Handout-Freigabe widerrufen“ entfernt die Fassung aus der Spieleransicht.
 
 „Handout auf Beamer zeigen“ projiziert den gespeicherten Text unabhängig von der Spielerfreigabe. „Schwarzbild“ schaltet die Projektion dunkel. „Szene freigeben“ kehrt zur ausgewählten Karte oder Atmosphäre zurück.
+
+## Händler
+
+Die Spielleitung wählt eine Gegenstandsvorlage der Kampagne und legt für das Angebot Stückpreis und Bestand fest. Zugewiesene Spieler können im Player Companion jeweils ein Stück mit dem Gold ihrer Figur kaufen. Der bestätigte Kauf verringert Gold und Händlerbestand und legt den Gegenstand ins Inventar. Die Spielleitung kann ein Angebot schließen.

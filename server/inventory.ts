@@ -145,7 +145,9 @@ function validTransaction(b:TreasuryInput){
     (!fields.includes('quantity')||(Number.isSafeInteger(b.quantity)&&b.quantity!>=1&&b.quantity!<=9999))
 }
 export function goldFor(db:DatabaseSync,characterId:string):number {
-  return Number(db.prepare("SELECT COALESCE(SUM(quantity),0) AS gold FROM treasury WHERE character=? AND action='gold-give'").get(characterId)?.gold)
+  return Number(db.prepare(`SELECT
+    (SELECT COALESCE(SUM(quantity),0) FROM treasury WHERE character=? AND action='gold-give') -
+    (SELECT COALESCE(SUM(price),0) FROM shop_purchases WHERE character=?) AS gold`).get(characterId,characterId)?.gold)
 }
 function groupStock(db:DatabaseSync,campaign:string,item:string|null):number {
   const actions=item===null?['gold-add','gold-give']:['loot-add','loot-give']

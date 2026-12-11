@@ -1,3 +1,4 @@
+import {MerchantShop} from './shop.js'
 import {HandoutEditor} from './handouts.js'
 import {Inventory} from './inventory.js'
 import './dashboard.css'
@@ -72,6 +73,7 @@ export function Campaigns(){
   {id:'dm-play',label:'Spielleitung',symbol:'◈'},
   {id:'dm-party',label:'Charaktere',symbol:'♧'},
   {id:'dm-inventory',label:'Gegenstände',symbol:'▧'},
+  {id:'dm-shop',label:'Händler',symbol:'◇'},
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
   {id:'dm-library',label:'Kampagnen',symbol:'▤'}
@@ -112,6 +114,7 @@ export function Campaigns(){
     </section>
     <HandoutEditor id={active.id}/>
     <Inventory id={active.id} characters={active.characters}/>
+    <MerchantShop id={active.id}/>
     <section id="dm-access" className="dm-admin-section"><h3>Spielerzugänge</h3>
      <div className="dm-controls"><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>
       <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button></div>
