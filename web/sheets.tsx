@@ -1,12 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import {attributes,resourceFor,type Pool,type Ability,type Details} from '../shared/sheet.js'
+import {attributes,spellAttributes,spellModifier,resourceFor,type Pool,type Ability,type Details} from '../shared/sheet.js'
 
 export function AbilityList({details}:{details:Details}){
  const pools=details.pools??[]
  return <>{pools.length>0&&<section aria-label="Ressourcenpools"><h4>Ressourcenpools</h4><ul>{pools.map(p=><li key={p.id}><strong>{p.name}</strong> · {p.remaining}/{p.maximum}</li>)}</ul></section>}
  {details.abilities.length?details.abilities.map((a,i)=>{
    const source=resourceFor(a,pools)
-   return <div className="ability-row" key={i}><p><strong>{a.name}</strong> · {source?source.remaining+'/'+source.maximum:'Quelle fehlt'}{a.poolId&&source?' · '+source.name:''}</p><p>{a.description}</p>{!!a.attackBonus&&<p>Angriffsbonus +{a.attackBonus}</p>}</div>
+   return <div className="ability-row" key={i}><p><strong>{a.name}</strong> · {source?source.remaining+'/'+source.maximum:'Quelle fehlt'}{a.poolId&&source?' · '+source.name:''}</p><p>{a.description}</p>{a.spellAttribute?<p>Angriffszauber · {a.spellAttribute} · Gesamtmodifikator {spellModifier(details.scores,a.spellAttribute,a.attackBonus??0)}</p>:!!a.attackBonus&&<p>Angriffsbonus +{a.attackBonus}</p>}</div>
  }):<p>Keine Fähigkeiten eingetragen.</p>}</>
 }
 export function SheetEditor({name,details,url,reload}:{name:string,details:Details,url:string,reload:()=>Promise<void>}){
@@ -15,7 +15,7 @@ export function SheetEditor({name,details,url,reload}:{name:string,details:Detai
  async function update(action:string,index?:number){
   setBusy(true)
   try{
-   const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,index,revision:draft.revision,...(action==='edit'?{scores:draft.scores,abilities:draft.abilities,pools:draft.pools??[]}:{})})})
+   const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,index,revision:draft.revision,...(action==='edit'?{editorVersion:2,scores:draft.scores,abilities:draft.abilities,pools:draft.pools??[]}:{})})})
    if(res.status===409){await reload();throw Error('Der Bogen wurde inzwischen geändert. Bitte Werte erneut prüfen.')}
    if(!res.ok)throw Error('Änderung konnte nicht gespeichert werden.')
    setDraft(await res.json());setStatus('Gespeichert.');await reload()
@@ -39,6 +39,7 @@ export function SheetEditor({name,details,url,reload}:{name:string,details:Detai
  {draft.abilities.map((a,i)=><fieldset key={i} disabled={busy}><legend>Fähigkeit {i+1}</legend>
  <label>Name der Fähigkeit<input required maxLength={80} value={a.name} onChange={e=>ability(i,{name:e.target.value})}/></label>
  <label>Beschreibung<input maxLength={500} value={a.description} onChange={e=>ability(i,{description:e.target.value})}/></label>
+ <label>Zauberattribut<select aria-label="Zauberattribut" value={a.spellAttribute??''} onChange={e=>ability(i,{spellAttribute:(e.target.value||undefined) as Ability['spellAttribute']})}><option value="">Kein Angriffszauber</option>{spellAttributes.map(attribute=><option key={attribute}>{attribute}</option>)}</select></label>
  <label>Angriffsbonus<input type="number" required min={0} max={10} value={a.attackBonus??0} onChange={e=>ability(i,{attackBonus:Number(e.target.value)})}/></label>
  <label>Ressourcenquelle<select value={a.poolId??''} onChange={e=>ability(i,{poolId:e.target.value||undefined})}><option value="">Eigene Einsätze</option>{pools.map((p,j)=><option key={p.id} value={p.id}>{p.name||'Ressourcenpool '+(j+1)}</option>)}</select></label>
  {a.poolId?<p>{pools.find(p=>p.id===a.poolId)?.name} · {resourceFor(a,pools)?.remaining}/{resourceFor(a,pools)?.maximum}</p>:<><label>Maximale Einsätze<input type="number" required min={0} max={99} value={a.maximum} onChange={e=>ability(i,{maximum:Number(e.target.value)})}/></label>

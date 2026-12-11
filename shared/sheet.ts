@@ -2,7 +2,12 @@ export const attributes = ['Stärke','Geschicklichkeit','Konstitution','Intellig
 export type Scores = Record<typeof attributes[number], number>
 type Resource = {name:string,maximum:number,remaining:number,recovery:'short'|'long'|'none'}
 export type Pool = Resource & {id:string}
-export type Ability = Resource & {poolId?:string,attackBonus?:number,description:string}
+export const spellAttributes=['Intelligenz','Weisheit','Charisma'] as const
+export type SpellAttribute=typeof spellAttributes[number]
+export function spellModifier(scores:Scores,attribute:SpellAttribute,bonus:number){
+  return Math.floor((scores[attribute]-10)/2)+bonus
+}
+export type Ability = Resource & {spellAttribute?:SpellAttribute,poolId?:string,attackBonus?:number,description:string}
 export function resourceFor(ability:Ability,pools:Pool[]):Ability|Pool|undefined {
   return ability.poolId===undefined?ability:pools.find(pool=>pool.id===ability.poolId)
 }

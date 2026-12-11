@@ -1,5 +1,5 @@
 import {combatGear} from './equipment.ts'
-import {resourceFor,spendAbility} from '../shared/sheet.ts'
+import {resourceFor,spellModifier,spendAbility} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
@@ -59,7 +59,7 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
     modifier:Math.floor((sheet.scores.Stärke-10)/2)+combatGear(db,active).equipmentAttack,
     abilities:sheet.abilities.map((a,index)=>{
       const resource=resourceFor(a,sheet.pools)
-      return {index,name:a.name,remaining:resource?.remaining??0,attackBonus:a.attackBonus??0,poolName:a.poolId?resource?.name:undefined}
+      return {...(a.spellAttribute?{spellAttribute:a.spellAttribute,modifier:spellModifier(sheet.scores,a.spellAttribute,a.attackBonus??0)}:{}),index,name:a.name,remaining:resource?.remaining??0,attackBonus:a.attackBonus??0,poolName:a.poolId?resource?.name:undefined}
     })} as const
 }
 function validate(b:Action){
@@ -85,16 +85,16 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     const sheet=loadDetails(db,who.character)
     if(sheet.revision!==body.sheetRevision)throw new Rejected(409)
     let move='Grundangriff'
-    let attackBonus=0
+    let modifier=Math.floor((sheet.scores.Stärke-10)/2)+combatGear(db,actor).equipmentAttack
     if(body.ability!==undefined){
       const ability=sheet.abilities[body.ability]
       if(!ability || !spendAbility(ability,sheet.pools))throw new Rejected(409)
       move=ability.name
-      attackBonus=ability.attackBonus??0
+      modifier=ability.spellAttribute?spellModifier(sheet.scores,ability.spellAttribute,ability.attackBonus??0):modifier+(ability.attackBonus??0)
       sheet.revision++
       db.prepare('UPDATE character_details SET contents=? WHERE character=?').run(JSON.stringify(sheet),who.character)
     }
-    const modifier=Math.floor((sheet.scores.Stärke-10)/2)+attackBonus+combatGear(db,actor).equipmentAttack,roll=body.roll!
+    const roll=body.roll!
     const hit=attackHits(roll,modifier,effectiveArmor({...target,...combatGear(db,target)}))
     battle.playerAttack={actor:actor.id,target:target.id,origin:'player',hit}
     battle.pending=hit?target.id:null

@@ -6,7 +6,7 @@ type Turn =
   | {phase:'done',actor:string,revision:number,hit?:boolean}
   | {phase:'damage',actor:string,revision:number,pendingTarget:Target}
   | {phase:'attack',actor:string,revision:number,sheetRevision:number,targets:Target[],modifier:number,
-      abilities:{name:string,index:number,remaining:number,attackBonus:number,poolName?:string}[]}
+      abilities:{name:string,index:number,remaining:number,attackBonus:number,poolName?:string,spellAttribute?:string,modifier?:number}[]}
 
 function scope(turn:Turn) {
   if(!('actor' in turn))return turn.phase
@@ -131,8 +131,8 @@ export function PlayerTurn(){
       ?<form key={current} data-scope={current} onChange={()=>{dirty.current=true}} onSubmit={submit}><fieldset disabled={busy}><legend>Dein Zug</legend>
         <label>Gegnerziel<select name="target" required>{turn.targets.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label>
         <label>Physischer Angriffswurf<input type="number" name="roll" required min={1} max={20} inputMode="numeric"/></label>
-        <p>Angriffsmodifikator {turn.modifier>=0?'+':''}{turn.modifier}</p>
-        {!!turn.abilities.length&&<label>Fähigkeit einsetzen<select name="ability" defaultValue=""><option value="">Grundangriff</option>{turn.abilities.map(a=><option key={a.index} value={a.index} disabled={a.remaining<1}>{a.name} ({a.remaining}){a.poolName?" · "+a.poolName:""}{a.attackBonus ? " · Angriff +"+a.attackBonus : ""}</option>)}</select></label>}
+        <p>Grundangriff · Modifikator {turn.modifier>=0?'+':''}{turn.modifier}</p>
+        {!!turn.abilities.length&&<label>Fähigkeit einsetzen<select name="ability" defaultValue=""><option value="">Grundangriff</option>{turn.abilities.map(a=><option key={a.index} value={a.index} disabled={a.remaining<1}>{a.name} ({a.remaining}){a.poolName?" · "+a.poolName:""}{a.spellAttribute&&a.modifier!==undefined?" · Angriffszauber · "+a.spellAttribute+" · Gesamt "+(a.modifier>=0?"+":"")+a.modifier:a.attackBonus ? " · Angriff +"+a.attackBonus : ""}</option>)}</select></label>}
         <button>Angriff senden</button>
       </fieldset></form>:<p>Kein Gegnerziel verfügbar.</p>)}
     {turn.phase==='damage'&&<form key={current} data-scope={current} onChange={()=>{dirty.current=true}} onSubmit={submit}><fieldset disabled={busy}><legend>Treffer · {turn.pendingTarget.name}</legend>
