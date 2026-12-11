@@ -11,7 +11,7 @@ if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert be
 const original=new DatabaseSync(input,{readOnly:true})
 function verify(db:DatabaseSync){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  if(version>=6)db.prepare('SELECT character,contents FROM character_details LIMIT 0').all()
  if(version>=7){
@@ -53,6 +53,10 @@ function verify(db:DatabaseSync){
  if(version>=19){
   db.prepare('SELECT id,campaign,name,role,note,revision FROM npcs LIMIT 0').all()
   db.prepare('SELECT campaign,request,fingerprint,npc,revision FROM npc_requests LIMIT 0').all()
+ }
+ if(version>=20){
+  db.prepare('SELECT id,campaign,title,body,status,revision,published_title,published_body,published_status FROM quests LIMIT 0').all()
+  db.prepare('SELECT campaign,request,payload,quest FROM quest_requests LIMIT 0').all()
  }
  for(const table of ['campaigns','characters','members','sessions','scenes','battles','battle_history','battle_requests'])if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))throw Error('Unvollständige Sicherung.')
  if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Ungültige Datenverweise.')

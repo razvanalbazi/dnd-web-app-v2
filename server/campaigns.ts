@@ -1,3 +1,4 @@
+import {publishedQuests} from './quests.ts'
 import {profileFor} from './class-profiles.ts'
 import {readPublished} from './handouts.ts'
 import {goldFor,inventoryFor} from './inventory.ts'
@@ -88,6 +89,6 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     if(!row)return res.code(401).send()
     const {characterId,campaignId,...sheet}=row
     const profile=characterId?profileFor(db,String(campaignId),String(characterId)):undefined
-    return {...sheet,characterId,classProfile:profile?{name:profile.name,specialization:profile.specialization}:null,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
+    return {...sheet,characterId,quests:characterId?publishedQuests(db,String(campaignId)):[],classProfile:profile?{name:profile.name,specialization:profile.specialization}:null,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
   })
 }

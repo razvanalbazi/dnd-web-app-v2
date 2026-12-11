@@ -21,6 +21,10 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const prefix='/api/dm/campaigns/'+id
   const profileOrder={name:'Wegkundige',specialization:'Passwacht',requestId:crypto.randomUUID()}
   const {id:profileId}=await(await post(prefix+'/class-profiles',profileOrder)).json()
+  const questOrder={action:'create',requestId:crypto.randomUUID(),title:'Flussfahrt',text:'Die Furt ansehen.',status:'open'}
+  const {id:questId}=await(await post(prefix+'/quests',questOrder)).json()
+  const releaseQuest={action:'publish',id:questId,revision:1,requestId:crypto.randomUUID()}
+  expect((await post(prefix+'/quests',releaseQuest)).ok()).toBe(true)
   const npcOrder={requestId:crypto.randomUUID(),name:'Ira',role:'Lotsin',note:'Synthetischer Archivvermerk'}
   const npcReceipt=await(await post(prefix+'/npcs',npcOrder)).json()
   expect(npcReceipt.revision).toBe(1)
@@ -122,6 +126,8 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,classProfile:{name:'Wegkundige',specialization:'Passwacht'},inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const restoredSheet=await(await request.get(origin+'/api/player')).json()
+  expect(restoredSheet.quests).toEqual([{id:questId,title:questOrder.title,text:questOrder.text,status:'open'}])
+  expect((await post(prefix+'/quests',releaseQuest)).ok()).toBe(true)
   expect(restoredSheet.details).toEqual(beforeBackup.details)
   expect(restoredSheet.inventory.find((item:{id:string})=>item.id===itemId)).toMatchObject({equipped:true,equipment:lampProfile})
   expect(restoredSheet).toMatchObject({handout})

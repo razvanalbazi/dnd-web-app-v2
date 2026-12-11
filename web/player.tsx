@@ -1,3 +1,4 @@
+import {PlayerQuests,type PublicQuest} from './quests.js'
 import {AbilityList} from './sheets.js'
 import {ItemCard,hasItemDetails,gearBonuses,type ItemTraits} from './item-card.tsx'
 import {PlayerShop} from './shop.js'
@@ -7,7 +8,7 @@ import { PlayerTurn } from './player-turn.js'
 import { attributes, type Details } from '../shared/sheet.js'
 
 type Item = ItemTraits & {id:string,name:string,description:string,quantity:number,equipped:boolean}
-type Sheet = { classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Sheet = { quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -73,6 +74,7 @@ export function Player() {
         <div className="vital"><span aria-hidden="true">♥</span> <strong>{sheet.hp}</strong> Lebenspunkte</div>
       </section>
       <PublishedHandout handout={sheet.handout}/>
+      {!!sheet.quests?.length&&<PlayerQuests quests={sheet.quests}/>}
       <PlayerTurn key={sheet.campaign+sheet.hero}/>
       {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><p>Waffenbonus +{gear.attack} · Rüstungsklasse {10+gear.armor}</p><dl className="score-grid">{attributes.map(key=>{
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
