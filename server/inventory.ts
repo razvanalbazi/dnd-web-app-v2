@@ -75,7 +75,10 @@ export function inventory(app:FastifyInstance,db:DatabaseSync) {
   const exists=(campaign:string)=>db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign)
   app.get<{Params:Campaign}>(path+'/items',(req,res)=>{
     if(!exists(req.params.campaign))return res.code(404).send()
-    const items=db.prepare('SELECT id,name,description FROM items WHERE campaign=? ORDER BY name COLLATE NOCASE,id').all(req.params.campaign)
+    const items=db.prepare(`SELECT i.id,i.name,i.description,b.slug,b.rarity,b.value FROM items i
+      LEFT JOIN blueprint_items b ON b.campaign=i.campaign AND b.item=i.id
+      WHERE i.campaign=? ORDER BY i.name COLLATE NOCASE,i.id`).all(req.params.campaign)
+      .map(({id,name,description,slug,rarity,value})=>slug===null?{id,name,description}:{id,name,description,blueprintId:slug,rarity,value})
     return {items}
   })
   app.post<{Params:Campaign,Body:TemplateInput}>(path+'/items',{bodyLimit:8192},(req,res)=>{

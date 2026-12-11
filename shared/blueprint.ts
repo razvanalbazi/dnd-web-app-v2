@@ -69,3 +69,53 @@ export function parseBlueprint(raw:string):Blueprint {
   recipes.sort((a,b)=>kinds.indexOf(a.input)-kinds.indexOf(b.input)||kinds.indexOf(a.output)-kinds.indexOf(b.output))
   return {version:1,items:kinds.filter(k=>selected.has(k)),recipes}
 }
+
+export type BlueprintV2 = {
+  version:2
+  items:{id:string,name:string,rarity:'common'|'uncommon'|'rare',value:number}[]
+  recipes:{input:string,output:string,quantity:number,fee:number}[]
+}
+export const MAX_BLUEPRINT_V2_BYTES=256*1024
+
+function validSlug(value:unknown):value is string{
+  return typeof value==='string' && value.length<=64 && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value)
+}
+function validTitle(value:unknown):value is string{
+  return typeof value==='string' && [...value].length<=100 && value.normalize('NFC')===value &&
+    /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[ '’-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u.test(value)
+}
+function byId(a:string,b:string){return a<b?-1:a>b?1:0}
+function validatedV2(data:unknown):BlueprintV2{
+  if(!exact(data,['version','items','recipes'])||data.version!==2||!Array.isArray(data.items)||
+    !data.items.length||data.items.length>512||!Array.isArray(data.recipes)||data.recipes.length>1024)invalid()
+  const ids=new Set<string>()
+  const items:BlueprintV2['items']=data.items.map((i:unknown)=>{
+    if(!exact(i,['id','name','rarity','value'])||!validSlug(i.id)||ids.has(i.id)||!validTitle(i.name)||
+      (i.rarity!=='common'&&i.rarity!=='uncommon'&&i.rarity!=='rare')||!integer(i.value,0,99999))invalid()
+    ids.add(i.id)
+    return {id:i.id,name:i.name,rarity:i.rarity,value:i.value}
+  })
+  const pairs=new Set<string>()
+  const recipes=data.recipes.map((r:unknown)=>{
+    if(!exact(r,['input','output','quantity','fee'])||!validSlug(r.input)||!validSlug(r.output)||r.input===r.output||
+      !ids.has(r.input)||!ids.has(r.output)||!integer(r.quantity,1,99)||!integer(r.fee,0,999))invalid()
+    const pair=r.input+'/'+r.output
+    if(pairs.has(pair))invalid()
+    pairs.add(pair)
+    return {input:r.input,output:r.output,quantity:r.quantity,fee:r.fee}
+  })
+  return {version:2,items:items.sort((a,b)=>byId(a.id,b.id)),
+    recipes:recipes.sort((a,b)=>byId(a.input,b.input)||byId(a.output,b.output))}
+}
+
+export function parseAnyBlueprint(raw:string):Blueprint|BlueprintV2{
+  if(typeof raw!=='string'||raw.length>MAX_BLUEPRINT_V2_BYTES||new TextEncoder().encode(raw).length>MAX_BLUEPRINT_V2_BYTES)invalid()
+  const data=parseUniqueJson(raw)
+  if(data && typeof data==='object' && 'version' in data && data.version===1)return parseBlueprint(raw)
+  return validatedV2(data)
+}
+export function parseBlueprintV2(raw:string):BlueprintV2{
+  const result=parseAnyBlueprint(raw)
+  if(result.version!==2)invalid()
+  return result
+}

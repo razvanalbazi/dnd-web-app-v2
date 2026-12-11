@@ -65,6 +65,11 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const {id:importId}=await imported.json()
   const original=await(await request.get(origin+'/api/dm/campaigns/'+importId+'/blueprint')).json()
   expect(original.recipes).toEqual(blueprint.recipes)
+  const customPlan={version:2,items:[{id:'amethyst',name:'Amethyst',rarity:'rare',value:17}],recipes:[]}
+  const customOrder={source:JSON.stringify(customPlan),name:'Edelsteinarchiv',requestId:crypto.randomUUID()}
+  const customImport=await post('/api/dm/blueprints/import',customOrder)
+  expect(customImport.ok()).toBe(true)
+  const {id:customId}=await customImport.json()
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -80,6 +85,11 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post('/api/player/join',{name:'Veraltet',code:unused.code})).status()).toBe(403)
   await post('/api/login',{key:readFileSync(join(restored,'dm-key'),'utf8')})
   expect(await(await request.get(origin+'/api/dm/campaigns/'+importId+'/blueprint')).json()).toEqual(original)
+  const customCampaign=origin+'/api/dm/campaigns/'+customId
+  expect(await(await request.get(customCampaign+'/blueprint')).json()).toEqual(customPlan)
+  const customInventory=await(await request.get(customCampaign+'/items')).json()
+  expect(customInventory.items).toMatchObject([{blueprintId:'amethyst',rarity:'rare',value:17}])
+  expect(await(await post('/api/dm/blueprints/import',customOrder)).json()).toEqual({id:customId})
   const replay=await post('/api/dm/blueprints/import',importOrder)
   expect(replay.ok()).toBe(true)
   expect((await replay.json()).id).toBe(importId)

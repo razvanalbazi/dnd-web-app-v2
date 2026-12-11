@@ -1,5 +1,6 @@
+import {CustomBuilder,CustomPreview} from './blueprint-v2.tsx'
 import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react'
-import {catalog,MAX_BLUEPRINT_BYTES,parseBlueprint,type Blueprint,type ItemKind} from '../shared/blueprint.ts'
+import {catalog,MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseBlueprint,type BlueprintV2,type Blueprint,type ItemKind} from '../shared/blueprint.ts'
 
 type Recipe=Blueprint['recipes'][number]
 type ImportRequest={name:string,source:string,requestId:string}
@@ -12,16 +13,16 @@ function readPending():ImportRequest|null{
     if(!raw)return null
     const pending=JSON.parse(raw)
     if(typeof pending.name!=='string'||typeof pending.requestId!=='string'||typeof pending.source!=='string')return null
-    parseBlueprint(pending.source)
+    parseAnyBlueprint(pending.source)
     return pending
   }catch{return null}
 }
 
-function download(blueprint:Blueprint){
-  const blob=new Blob([JSON.stringify(blueprint,null,2)+'\n'],{type:'application/json'})
+function download(blueprint:Blueprint|BlueprintV2){
+  const blob=new Blob([JSON.stringify(blueprint)],{type:'application/json'})
   const url=URL.createObjectURL(blob)
   const link=document.createElement('a')
-  link.href=url;link.download='spieltisch-bauplan-v1.json'
+  link.href=url;link.download='spieltisch-bauplan-v'+blueprint.version+'.json'
   document.body.append(link);link.click();link.remove()
   window.setTimeout(()=>URL.revokeObjectURL(url),1000)
 }
@@ -30,7 +31,7 @@ function RecipeText({recipe}:{recipe:Recipe}){
   return <>{recipe.quantity} × {catalog[recipe.input].name} und {recipe.fee} Gold → 1 × {catalog[recipe.output].name}</>
 }
 
-function Builder(){
+function Builder({visible}:{visible:boolean}){
   const [items,setItems]=useState<ItemKind[]>([])
   const [recipes,setRecipes]=useState<Recipe[]>([])
   const [input,setInput]=useState<ItemKind|''>(''),[output,setOutput]=useState<ItemKind|''>('')
@@ -66,6 +67,7 @@ function Builder(){
     }catch{setStatus('Bauplan konnte nicht exportiert werden.')}
     finally{setBusy(false)}
   }
+  if(!visible)return null
   return <div className="blueprint-builder"><h4>Bauplan zusammenstellen</h4>
     <fieldset disabled={busy}><legend>Gegenstände aus dem Katalog</legend><div className="blueprint-options">{kinds.map(kind=>
       <label key={kind}><input type="checkbox" checked={items.includes(kind)} onChange={e=>select(kind,e.target.checked)}/>{catalog[kind].name}</label>)}</div></fieldset>
@@ -92,7 +94,7 @@ function Builder(){
 function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
   const [pending,setPending]=useState<ImportRequest|null>(readPending)
   const [source,setSource]=useState<string|null>(pending?.source??null)
-  const [preview,setPreview]=useState<Blueprint|null>(()=>pending?parseBlueprint(pending.source):null)
+  const [preview,setPreview]=useState<Blueprint|BlueprintV2|null>(()=>pending?parseAnyBlueprint(pending.source):null)
   const [name,setName]=useState(pending?.name??'')
   const [busy,setBusy]=useState(false),[status,setStatus]=useState(pending?'Importbestätigung ausstehend.':'')
   const [createdId,setCreatedId]=useState('')
@@ -110,11 +112,11 @@ function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
     setPreview(null);setSource(null);setStatus('');setCreatedId('')
     if(!file)return
     try{
-      if(file.size>MAX_BLUEPRINT_BYTES)throw Error()
+      if(file.size>MAX_BLUEPRINT_V2_BYTES)throw Error()
       const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())
-      const validated=parseBlueprint(raw)
+      const validated=parseAnyBlueprint(raw)
       if(seq===generation.current){setSource(raw);setPreview(validated)}
-    }catch{if(seq===generation.current)setStatus('Ungültige Bauplandatei. Erforderlich ist Bauplan-Version 1 mit gültigen Katalogwerten und Rezepten (maximal '+MAX_BLUEPRINT_BYTES+' Byte).')}
+    }catch{if(seq===generation.current)setStatus('Ungültige Bauplandatei. Bitte Dateiversion, Gegenstände, Rezeptverweise und Dateigröße prüfen (V1 bis 4 KiB, V2 bis 256 KiB).')}
   }
   async function openCreated(id:string){
     try{await onCreated(id)}
@@ -146,8 +148,8 @@ function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
     </fieldset>
     {preview&&<section className="blueprint-preview" aria-label="Importvorschau"><h4>Importvorschau</h4>
       <p>Version {preview.version} · {preview.items.length} Gegenstände · {preview.recipes.length} Rezepte</p>
-      <ul>{preview.items.map(k=><li key={k}>{catalog[k].name}</li>)}</ul>
-      {preview.recipes.length>0&&<ul>{preview.recipes.map(r=><li key={r.input+'/'+r.output}><RecipeText recipe={r}/></li>)}</ul>}
+      {preview.version===2?<CustomPreview manifest={preview}/>:<><ul>{preview.items.map(k=><li key={k}>{catalog[k].name}</li>)}</ul>
+      {preview.recipes.length>0&&<ul>{preview.recipes.map(r=><li key={r.input+'/'+r.output}><RecipeText recipe={r}/></li>)}</ul>}</>}
     </section>}
     <label>Name der neuen Kampagne<input maxLength={100} required value={name} disabled={busy||!!pending} onChange={e=>setName(e.target.value)}/></label>
     <button disabled={busy||!preview||!name.trim()}>{pending?'Import erneut bestätigen':'Als neue Kampagne anlegen'}</button>
@@ -157,14 +159,14 @@ function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
 }
 
 function SavedBlueprint({campaign}:{campaign:{id:string,name:string}}){
-  const [manifest,setManifest]=useState<Blueprint|null>(null)
+  const [manifest,setManifest]=useState<Blueprint|BlueprintV2|null>(null)
   const [error,setError]=useState(false),[attempt,setAttempt]=useState(0)
   useEffect(()=>{
     const controller=new AbortController()
     fetch('/api/dm/campaigns/'+encodeURIComponent(campaign.id)+'/blueprint',{signal:controller.signal,cache:'no-store'}).then(async response=>{
       if(response.status===404)return null
       if(!response.ok)throw Error()
-      return parseBlueprint(await response.text())
+      return parseAnyBlueprint(await response.text())
     }).then(result=>{if(!controller.signal.aborted){setManifest(result);setError(false)}})
       .catch(()=>{if(!controller.signal.aborted){setManifest(null);setError(true)}})
     return ()=>controller.abort()
@@ -174,8 +176,9 @@ function SavedBlueprint({campaign}:{campaign:{id:string,name:string}}){
 }
 
 export function ContentStudio({active,onCreated}:{active?:{id:string,name:string},onCreated:(id:string)=>Promise<void>}){
+  const [version,setVersion]=useState('1')
   return <section className="dm-admin-section" id="dm-content-studio" aria-label="Content Studio">
-    <h2>Kampagnenbaupläne</h2><div className="blueprint-workbench"><Builder/><Importer onCreated={onCreated}/></div>
+    <h2>Kampagnenbaupläne</h2><div className="blueprint-workbench"><div><label>Bauplanversion<select value={version} onChange={e=>setVersion(e.target.value)}><option value="1">V1 · Standardkatalog</option><option value="2">V2 · Eigene Gegenstände</option></select></label><Builder visible={version==='1'}/><CustomBuilder visible={version==='2'} download={download}/></div><Importer onCreated={onCreated}/></div>
     {active&&<SavedBlueprint key={active.id} campaign={active}/>}
   </section>
 }

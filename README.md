@@ -62,6 +62,10 @@ Für ein Schmiederezept wählt die Spielleitung eine Materialvorlage, die benöt
 
 Im DM Studio unter „Content Studio“ die Gegenstände für einen neuen Bauplan auswählen und bei Bedarf ein Schmiederezept hinzufügen. Die heruntergeladene JSON-Datei enthält die Formatversion, die gewählten Katalogkennungen, Materialmengen und Goldgebühren.
 
+Version 1 bleibt für die vier Kataloggegenstände verfügbar. Version 2 erlaubt eigene Gegenstände mit einem stabilen Schlüssel, Namen, Seltenheit und Basiswert in Gold. Rezepte verweisen über die Schlüssel auf Material und Erzeugnis. Der Basiswert gehört zur Vorlage. Den tatsächlichen Kauf- oder Verkaufspreis bestimmt die Spielleitung beim Anlegen eines Angebots.
+
+Eine V2-Datei darf bis zu 256 KiB, 512 Gegenstände und 1.024 Rezepte enthalten. Namen und Schlüssel sind Teil der exportierten Datei. Hier ausschließlich Inhalte eintragen, die mit der Vorlage weitergegeben werden sollen.
+
 Zum Import eine lokale Vorlagendatei auswählen, die Vorschau prüfen und einen Namen für die **neue** Kampagne eingeben. Die neue Kampagne erhält eigene Gegenstandsvorlagen und Rezepte. Der Name wird nur lokal gespeichert. Beim erneuten Export einer so angelegten Kampagne wird ihr ursprünglicher Bauplan verwendet.
 
 Die Vorlage dient als wiederverwendbarer Startpunkt. Für die Wiederherstellung eines laufenden Spielstands mit Figuren, Inventaren, Käufen und privaten Entwürfen ist die SQLite-Sicherung im Abschnitt zu Backup und Wiederherstellung vorgesehen.
