@@ -13,7 +13,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
   const secret=()=>randomBytes(32).toString('base64url')
   const name=(data:unknown)=>typeof data==='string' && data.trim().length>0 && data.trim().length<=100
   type Params={campaign:string,id:string}
-  type Body={name:string,hp:number,character:string,code:string}
+  type Body={name:string,hp:number,archetype?:string,level?:number,character:string,code:string}
   type Route={Params:Params,Body:Body}
   app.get('/api/dm/campaigns',()=>db.prepare('SELECT * FROM campaigns ORDER BY rowid').all())
   app.post<Route>('/api/dm/campaigns',(req,res)=>{
@@ -26,7 +26,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const id=req.params.campaign
     const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
     if(!campaign)return res.code(404).send()
-    return {...campaign,characters:db.prepare('SELECT id,name,hp FROM characters WHERE campaign=?').all(id),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
+    return {...campaign,characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=?').all(id),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
   })
   app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
     if(!name(req.body?.name))return res.code(400).send()
@@ -38,8 +38,14 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     if(!name(req.body?.name)||!Number.isSafeInteger(req.body.hp)||req.body.hp<0||req.body.hp>9999)return res.code(400).send()
     if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
     if(edit && db.prepare("SELECT 1 FROM battles,json_each(battles.state,'$.fighters') AS f WHERE campaign=? AND json_extract(f.value,'$.id')=?").get(campaign,id))return res.code(409).send()
-    const {hp}=req.body
-    const result=edit?db.prepare('UPDATE characters SET name=?,hp=? WHERE campaign=? AND id=?').run(req.body.name.trim(),hp,campaign,id):db.prepare('INSERT INTO characters VALUES (?,?,?,?)').run(randomUUID(),campaign,req.body.name.trim(),hp)
+    const {hp, archetype, level}=req.body
+    if (archetype !== undefined && (typeof archetype !== 'string' || archetype.trim().length > 80)) return res.code(400).send()
+    if (level !== undefined && (!Number.isInteger(level) || level < 1 || level > 20)) return res.code(400).send()
+    const result = edit
+      ? db.prepare('UPDATE characters SET name=?,hp=?,archetype=COALESCE(?,archetype),level=COALESCE(?,level) WHERE campaign=? AND id=?')
+          .run(req.body.name.trim(),hp,archetype?.trim() ?? null,level ?? null,campaign,id)
+      : db.prepare('INSERT INTO characters (id,campaign,name,hp,archetype,level) VALUES (?,?,?,?,?,?)')
+          .run(randomUUID(),campaign,req.body.name.trim(),hp,archetype?.trim() ?? '',level ?? 1)
     return res.code(result.changes?204:404).send()
   })
   app.post<Route>('/api/dm/campaigns/:campaign/invite',(req,res)=>{
@@ -74,7 +80,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
   })
   app.get('/api/player',(req,res)=>{
     const token=req.headers.cookie?.match(/(?:^|;\s*)player=([\w-]+)/)?.[1]??''
-    const row=db.prepare('SELECT m.name AS player,c.name AS campaign,h.name AS hero,h.hp FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
+    const row=db.prepare('SELECT m.name AS player,c.name AS campaign,h.name AS hero,h.hp,h.archetype,h.level FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
     if(!row)return res.code(401).send()
     return row
   })

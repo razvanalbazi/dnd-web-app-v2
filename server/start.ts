@@ -27,7 +27,7 @@ const key = digest(readFileSync(keyPath, 'utf8'))
 const db = new DatabaseSync(join(dir, 'spieltisch.sqlite'))
 const version = db.prepare('PRAGMA user_version').get()?.user_version
 if (version === 0) db.exec('BEGIN; CREATE TABLE sessions (token TEXT PRIMARY KEY, expires INTEGER NOT NULL); PRAGMA user_version=1; COMMIT;')
-else if (version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error('Unbekannte Datenbankversion')
+else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5) throw new Error('Unbekannte Datenbankversion')
 const app = Fastify({ bodyLimit: 4096, ...(https?{https}:{}) })
 app.addHook('onRequest', async (req, reply) => {
   if (req.headers.host !== authority) return reply.code(403).send()
@@ -60,6 +60,13 @@ app.get('/api/dm', async (req, reply) => {
 campaigns(app, db)
 projection(app, db)
 battles(app, db)
+if (db.prepare('PRAGMA user_version').get()?.user_version === 4) {
+  db.exec(`BEGIN;
+    ALTER TABLE characters ADD COLUMN archetype TEXT NOT NULL DEFAULT '';
+    ALTER TABLE characters ADD COLUMN level INTEGER NOT NULL DEFAULT 1 CHECK(level BETWEEN 1 AND 20);
+    PRAGMA user_version=5;
+    COMMIT;`)
+}
 await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))
 app.addHook('onClose', async () => db.close())

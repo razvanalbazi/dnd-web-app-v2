@@ -11,6 +11,8 @@ test('Kampagnen, Einladung, Zuweisung und Widerruf',async({page,browser})=>{
   await input.locator('xpath=ancestor::form').getByRole('button').click()
  }
  await save('Neue Kampagne','Nord');await expect(page.getByRole('heading',{name:'Nord'})).toBeVisible()
+ await page.getByLabel('Klasse',{exact:true}).fill('Pfadfinder')
+ await page.getByLabel('Stufe',{exact:true}).fill('3')
  await save('Neuer Charakter','Farn');await expect(page.getByLabel('Charakter: Farn')).toBeVisible()
  await save('Neue Kampagne','Süd');await expect(page.getByRole('heading',{name:'Süd'})).toBeVisible()
  await expect(page.getByLabel('Charakter: Farn')).toHaveCount(0)
@@ -39,6 +41,7 @@ test('Kampagnen, Einladung, Zuweisung und Widerruf',async({page,browser})=>{
   await page.getByRole('combobox',{name:'Ada'}).selectOption({label:'Farn'})
   await expect.poll(async()=>(await (await player.request.get('/api/player')).json()).hero).toBe('Farn')
   await player.reload()
+  await expect(player.getByText('Pfadfinder · Stufe 3')).toBeVisible()
   await expect(player.getByText('10 Lebenspunkte')).toBeVisible()
   expect((await player.request.get('/api/dm/campaigns')).status()).toBe(401)
   const origin=new URL(link).origin

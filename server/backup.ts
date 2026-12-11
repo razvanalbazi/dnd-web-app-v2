@@ -10,7 +10,8 @@ const output=resolve(mode==='backup'?destination:join(destination,'spieltisch.sq
 if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert bereits.')
 const original=new DatabaseSync(input,{readOnly:true})
 function verify(db:DatabaseSync){
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||db.prepare('PRAGMA user_version').get()?.user_version!==4)throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5].includes(Number(db.prepare('PRAGMA user_version').get()?.user_version)))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(Number(db.prepare('PRAGMA user_version').get()?.user_version)===5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  for(const table of ['campaigns','characters','members','sessions','scenes','battles','battle_history','battle_requests'])if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))throw Error('Unvollständige Sicherung.')
  if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Ungültige Datenverweise.')
 }

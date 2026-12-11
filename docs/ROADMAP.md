@@ -15,7 +15,7 @@ Technischer Stand E (7dfed5d): Typprüfung, Build und sieben Playwright-Tests au
 V0.1-Abnahme: Der DM kann mit zwei selbst erstellten Charakteren und einem Gegner einen kurzen Kampf mit realen Würfeln leiten, Spieler können beitreten und eigene Werte sehen, Beamer zeigt freigegebene Karte, nach Neustart kann Sitzung fortgesetzt werden. Zielgröße 4–5 Spieler früh testen. Ein vollständiger D&D-Regelsatz gehört noch nicht zu V0.1.
 
 ## Danach
-- V0.2: Charaktererstellung und Sheets, Klassen, Attribute, Fähigkeiten, Level/Rast.
+- V0.2: DM-erfasste freie Klasse und Stufe 1–20 sind im eigenen Player Companion verfügbar. Bestehende Charaktere starten auf Stufe 1. Geprüft durch tests/campaigns.spec.ts und tests/profile-migration.spec.ts. Attribute, Fähigkeiten und Rast sind offen.
 - V0.3: Generische Kampfregeln, Ressourcen, Zauber, Zustände, Effekte, Bossmechaniken, DM-Eingriffe.
 - V0.4: Gegenstandsbibliothek, Inventar, Ausrüstung, Gruppenbeute, Gold, idempotente Vergaben.
 - V0.5: Szenen/Medien, Kartenimport, Kalibrierungskomfort, Handouts, manuelle Kartenaufdeckung mit echtem Geheimnisschutz.
