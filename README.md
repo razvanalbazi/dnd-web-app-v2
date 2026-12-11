@@ -54,6 +54,8 @@ Eine lokale PNG-Karte darf bis zu 8 MiB, höchstens 2048 Pixel pro Seite und ins
 
 Unter „Handout“ Titel und Text anlegen. „Für zugewiesene Spieler freigeben“ zeigt die gespeicherte Fassung im Player Companion derselben Kampagne. Weitere Bearbeitungen bleiben bis zur nächsten Freigabe privat. „Handout-Freigabe widerrufen“ entfernt die Fassung aus der Spieleransicht.
 
+Auf dem Battlefield Display lässt sich unter „Kartenansicht“ die freigegebene Karte von 50 bis 200 Prozent skalieren, in 90-Grad-Schritten drehen und zurücksetzen. Die Rasterweite am Tisch bleibt dabei gleich. Die Bedienung gilt nur für dieses Anzeigefenster. Beim Wechsel zu Schwarzbild, Handout oder Atmosphäre und beim Neuladen beginnt die Kartenansicht wieder bei 100 Prozent und 0 Grad.
+
 „Handout auf Beamer zeigen“ projiziert den gespeicherten Text unabhängig von der Spielerfreigabe. „Schwarzbild“ schaltet die Projektion dunkel. „Szene freigeben“ kehrt zur ausgewählten Karte oder Atmosphäre zurück.
 
 ## Händler

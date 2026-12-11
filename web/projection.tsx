@@ -45,9 +45,40 @@ function Atmosphere({title}:{title:string}){
  </div>
 }
 
-function Scene({mode,title,grid,src}:{mode:Mode,title:string,grid:number,src?:string}){
+type MapView={zoom:number,rotation:number}
+const defaultMapView={zoom:100,rotation:0}
+
+function Scene({mode,title,grid,src,view=defaultMapView}:{mode:Mode,title:string,grid:number,src?:string,view?:MapView}){
  if(mode==='atmosphere')return <Atmosphere title={title}/>
- return <div className="map" aria-label={'Karte '+title}><img className="ford-map" src={src??"/art/ford.webp"} alt={src?"Importierte taktische Karte":"Flussfurt mit bewaldeten Ufern und überwachsenen Ruinen aus der Vogelperspektive"}/><div className="grid" style={{backgroundSize:grid+'px '+grid+'px'}}/><strong>{title}</strong></div>
+ const turned=view.rotation%180!==0
+ const imageStyle=view.rotation||view.zoom!==100?{
+  inset:'50% auto auto 50%',width:turned?'100cqh':'100%',height:turned?'100cqw':'100%',
+  transform:`translate(-50%, -50%) rotate(${view.rotation}deg) scale(${view.zoom/100})`
+ }:undefined
+ return <div className="map" aria-label={'Karte '+title}>
+  <img className="ford-map" style={imageStyle} src={src??"/art/ford.webp"} alt={src?"Importierte taktische Karte":"Flussfurt mit bewaldeten Ufern und überwachsenen Ruinen aus der Vogelperspektive"}/>
+  <div className="grid" style={{backgroundSize:grid+'px '+grid+'px'}}/><strong>{title}</strong>
+ </div>
+}
+
+function DisplayMap({scene}:{scene:State}){
+ const [view,setView]=useState(defaultMapView)
+ const zoomBy=(amount:number)=>setView(current=>({...current,zoom:Math.min(200,Math.max(50,current.zoom+amount))}))
+ const rotateBy=(degrees:number)=>setView(current=>({...current,rotation:(current.rotation+degrees+360)%360}))
+ return <>
+  <Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode="map" title={scene.published??''} grid={scene.grid??48} view={view}/>
+  <details className="display-map-controls">
+   <summary>Kartenansicht</summary>
+   <div role="group" aria-label="Lokale Kartenansicht">
+    <button type="button" className="secondary" disabled={view.zoom===50} onClick={()=>zoomBy(-25)}>Verkleinern</button>
+    <button type="button" className="secondary" disabled={view.zoom===200} onClick={()=>zoomBy(25)}>Vergrößern</button>
+    <button type="button" className="secondary" onClick={()=>rotateBy(-90)}>Nach links drehen</button>
+    <button type="button" className="secondary" onClick={()=>rotateBy(90)}>Nach rechts drehen</button>
+    <button type="button" className="secondary" disabled={view.zoom===100&&view.rotation===0} onClick={()=>setView(defaultMapView)}>Ansicht zurücksetzen</button>
+    <output aria-live="polite">{view.zoom} % · {view.rotation}°</output>
+   </div>
+  </details>
+ </>
 }
 
 export function Projection({id}:{id:string}){
@@ -149,5 +180,5 @@ export function Display(){
  },[])
  return <main className={'projection '+(scene?'live':'')}>{scene?(scene.black?<div className="black" aria-label="Schwarzbild"/>:scene.mode==='handout'?<article className="projected-handout" aria-label="Handout auf dem Beamer" tabIndex={0}>
    <div><h1>{scene.published}</h1><p>{scene.text}</p></div>
-  </article>:<Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode={scene.mode??'map'} title={scene.published??''} grid={scene.grid??48}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
+  </article>:scene.mode==='atmosphere'?<Atmosphere title={scene.published??''}/>:<DisplayMap scene={scene}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
 }
