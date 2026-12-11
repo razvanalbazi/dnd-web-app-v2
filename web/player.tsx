@@ -81,7 +81,7 @@ export function Player() {
           <li key={item.id}><details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span>{item.equipped&&<small>Ausgerüstet</small>}</summary>
             <p>{item.description || 'Keine Beschreibung hinterlegt.'}</p></details></li>)}</ul> : <p>Dein Inventar ist leer.</p>}
       </section>
-      {sheet.characterId&&<PlayerShop characterId={sheet.characterId} onPurchase={()=>setReload(n=>n+1)}/>}
+      {sheet.characterId&&<PlayerShop characterId={sheet.characterId} holdings={sheet.inventory} onPurchase={()=>setReload(n=>n+1)}/>}
       <nav className="player-nav" aria-label="Charakterbereiche">{[['figur','◇','Figur'],['werte','▦','Werte'],['faehigkeiten','✧','Fähigkeiten'],['inventar','▧','Inventar'],['handel','◇','Händler']].map(([id,icon,label])=><a key={id} aria-current={section===id?'location':undefined} href={'#'+id} onClick={event=>{event.preventDefault();const panel=document.getElementById(id);panel?.focus({preventScroll:true});panel?.scrollIntoView();setSection(id)}}><span aria-hidden="true">{icon}</span>{label}</a>)}</nav>
       </>:<p>Die Spielleitung weist dir einen Charakter zu.</p>}
       <button className="quiet" onClick={()=>setReload(n=>n+1)}>Charakter aktualisieren</button></>}

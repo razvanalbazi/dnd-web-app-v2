@@ -53,3 +53,7 @@ Unter „Handout“ Titel und Text anlegen. „Für zugewiesene Spieler freigebe
 ## Händler
 
 Die Spielleitung wählt eine Gegenstandsvorlage der Kampagne und legt für das Angebot Stückpreis und Bestand fest. Zugewiesene Spieler können im Player Companion jeweils ein Stück mit dem Gold ihrer Figur kaufen. Der bestätigte Kauf verringert Gold und Händlerbestand und legt den Gegenstand ins Inventar. Die Spielleitung kann ein Angebot schließen.
+
+Für den Verkauf legt die Spielleitung fest, welchen Gegenstand der Händler zu welchem Stückpreis und in welcher Höchstmenge ankauft. Mit einem bestätigten Verkauf gibt die Figur ein Stück aus ihrem Inventar ab und erhält den angebotenen Goldbetrag.
+
+Für ein Schmiederezept wählt die Spielleitung eine Materialvorlage, die benötigte Stückzahl, die Goldgebühr und eine andere Vorlage als Ergebnis. Ein Schmiedeauftrag verbraucht die angegebenen Materialien und die Gebühr und liefert der Figur ein Stück des Ergebnisses. Eine ausgerüstete Kopie muss vor ihrem Verbrauch abgelegt werden. Die Spielleitung kann Ankaufsangebote und Rezepte schließen.

@@ -61,8 +61,8 @@ function migrate(db:DatabaseSync) {
 export function inventoryFor(db:DatabaseSync,characterId:string) {
   return db.prepare(`SELECT i.id,i.name,i.description,SUM(g.quantity) AS quantity,
     COALESCE((SELECT t.equipped FROM treasury t WHERE t.character=g.character AND t.item=i.id AND t.action='equip' ORDER BY t.rowid DESC LIMIT 1),0) AS equipped
-    FROM inventory_grants g JOIN items i ON i.id=g.item AND i.campaign=g.campaign
-    WHERE g.character=? GROUP BY i.id ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>({...row,equipped:row.equipped===1}))
+    FROM inventory_changes g JOIN items i ON i.id=g.item AND i.campaign=g.campaign
+    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>({id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1}))
 }
 
 const uuid = (value:unknown):value is string => typeof value==='string' &&
@@ -147,7 +147,7 @@ function validTransaction(b:TreasuryInput){
 export function goldFor(db:DatabaseSync,characterId:string):number {
   return Number(db.prepare(`SELECT
     (SELECT COALESCE(SUM(quantity),0) FROM treasury WHERE character=? AND action='gold-give') -
-    (SELECT COALESCE(SUM(price),0) FROM shop_purchases WHERE character=?) AS gold`).get(characterId,characterId)?.gold)
+    (SELECT COALESCE(SUM(CASE WHEN kind='sell' THEN -price ELSE price END),0) FROM shop_receipts WHERE character=?) AS gold`).get(characterId,characterId)?.gold)
 }
 function groupStock(db:DatabaseSync,campaign:string,item:string|null):number {
   const actions=item===null?['gold-add','gold-give']:['loot-add','loot-give']
@@ -163,7 +163,7 @@ function book(db:DatabaseSync,campaign:string,b:TreasuryInput):number {
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return 404
   if(character!==null && !db.prepare('SELECT 1 FROM characters WHERE id=? AND campaign=?').get(character,campaign))return 404
   if(item!==null && !db.prepare('SELECT 1 FROM items WHERE id=? AND campaign=?').get(item,campaign))return 404
-  if(b.action==='equip' && !db.prepare('SELECT 1 FROM inventory_grants WHERE campaign=? AND character=? AND item=? LIMIT 1').get(campaign,character,item))return 409
+  if(b.action==='equip' && !db.prepare('SELECT SUM(quantity) FROM inventory_changes WHERE campaign=? AND character=? AND item=? HAVING SUM(quantity)>0').get(campaign,character,item))return 409
   if((b.action==='gold-give'||b.action==='loot-give') && groupStock(db,campaign,item)<quantity!)return 409
   db.prepare('INSERT INTO treasury(campaign,request,action,character,item,quantity,equipped) VALUES (?,?,?,?,?,?,?)')
     .run(campaign,b.requestId,b.action,character,item,quantity,equipped)

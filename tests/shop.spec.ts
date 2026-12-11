@@ -47,7 +47,7 @@ test('Ein Händlerkauf bucht Gold, Ware und Angebotsbestand gemeinsam',async({pa
     await page.getByRole('button',{name:'Markt am Fluss',exact:true}).click()
     const dm=page.getByRole('region',{name:'Händler',exact:true})
     await dm.getByLabel('Handelsware').selectOption(itemId)
-    await dm.getByLabel('Preis in Gold').fill('3')
+    await dm.getByLabel('Preis in Gold',{exact:true}).fill('3')
     await dm.getByLabel('Angebotsbestand').fill('2')
     await dm.getByRole('button',{name:'Angebot eröffnen'}).click()
     const offer=buyer.p.getByRole('region',{name:'Händlerangebote'}).getByRole('button',{name:itemName+' kaufen'})

@@ -51,6 +51,13 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const {buyerScope}=await(await request.get(origin+'/api/player/shop')).json()
   const purchase={requestId:crypto.randomUUID(),buyerScope,characterId,offerId,expectedPrice:2}
   expect((await post('/api/player/shop/buy',purchase)).status()).toBe(204)
+  const {id:outputItemId}=await(await post(prefix+'/items',{requestId:crypto.randomUUID(),name:'Reiselicht',description:''})).json()
+  const {id:buybackId}=await(await post(prefix+'/shop',{action:'buyback',requestId:crypto.randomUUID(),itemId,price:3,stock:2})).json()
+  const {id:recipeId}=await(await post(prefix+'/shop',{action:'recipe',requestId:crypto.randomUUID(),inputItemId:itemId,inputQuantity:1,outputItemId,fee:2})).json()
+  const sale={requestId:crypto.randomUUID(),buyerScope,characterId,offerId:buybackId,expectedPrice:3}
+  const craft={requestId:crypto.randomUUID(),buyerScope,characterId,offerId:recipeId,expectedPrice:2}
+  expect((await post('/api/player/shop/sell',sale)).status()).toBe(204)
+  expect((await post('/api/player/shop/craft',craft)).status()).toBe(204)
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -67,7 +74,7 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   await post('/api/login',{key:readFileSync(join(restored,'dm-key'),'utf8')})
   const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
-  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:3}]})
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({handout})
   expect((await(await request.get(url+'/projection')).json()).layers).toMatchObject({asset,liveAsset:asset,mask:0})
@@ -76,6 +83,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect(await(await request.get(url+'/treasury')).json()).toMatchObject({gold:5,loot:[{id:itemId,quantity:4}]})
   expect((await post('/api/player/shop/buy',purchase)).status()).toBe(204)
   expect((await(await request.get(url+'/shop')).json()).offers).toMatchObject([{id:offerId,stock:1}])
-  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({gold:1,inventory:[{name:'Messinglaterne',quantity:3,equipped:true}]})
+  expect((await post('/api/player/shop/sell',sale)).status()).toBe(204)
+  expect((await post('/api/player/shop/craft',craft)).status()).toBe(204)
+  expect(await(await request.get(url+'/shop')).json()).toMatchObject({buybacks:[{id:buybackId,stock:1}],recipes:[{id:recipeId,open:true}]})
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({gold:2,inventory:[{name:'Messinglaterne',quantity:1,equipped:true},{name:'Reiselicht',quantity:1,equipped:false}]})
  }finally{await stop()}
 })

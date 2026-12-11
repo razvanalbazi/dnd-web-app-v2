@@ -1,9 +1,11 @@
-import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
+import {useCallback,useEffect,useState,type FormEvent} from 'react'
+import {useOrder} from './shop-requests.js'
+import {MerchantServices,PlayerServices,type Services,type Holding} from './shop-services.js'
 
 type Item = {id:string,name:string}
 type Offer = Item & {description:string,price:number,stock:number}
-type Merchant = {items:Item[],offers:(Offer & {itemId:string,open:boolean})[]}
-type Catalogue = {characterId:string,buyerScope:string,gold:number,offers:Offer[]}
+type Merchant = Services & {items:Item[],offers:(Offer & {itemId:string,open:boolean})[]}
+type Catalogue = Services & {characterId:string,buyerScope:string,gold:number,offers:Offer[]}
 type Order =
   | {action:'offer',itemId:string,price:number,stock:number}
   | {action:'close',offerId:string}
@@ -40,66 +42,13 @@ function useCatalogue<T>(load:(signal:AbortSignal)=>Promise<T>) {
   return {data,error,refresh}
 }
 
-type Ticket<T> = T & {requestId:string}
-function getTicket<T>(key:string):Ticket<T>|null {
-  try {return JSON.parse(sessionStorage.getItem(key)??'null')}
-  catch {return null}
-}
-
-function useOrder<T extends Order>(url:string,scope:string,confirmed:string,refresh:()=>void) {
-  const key='spieltisch.shop.'+url+':'+scope
-  const [pending,setPending]=useState<Ticket<T>|null>(()=>getTicket<T>(key))
-  const [status,setStatus]=useState(pending?'Bestätigung ausstehend.':'')
-  const [busy,setBusy]=useState(false)
-  const sending=useRef(false)
-
-  async function submit(values:T){
-    if(sending.current)return
-    sending.current=true;setBusy(true)
-    const ticket=pending??{...values,requestId:crypto.randomUUID()}
-    setPending(ticket)
-    try {sessionStorage.setItem(key,JSON.stringify(ticket))} catch { /* Keep the ticket in this tab. */ }
-    function finish(){
-      try {
-        if(getTicket<T>(key)?.requestId===ticket.requestId)sessionStorage.removeItem(key)
-      } catch { /* In-memory state still clears. */ }
-      setPending(null)
-    }
-    setStatus('Bestätigung ausstehend …')
-    try {
-      const response=await fetch(url,{
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(ticket)
-      })
-      if([400,404,409,422].includes(response.status)){
-        finish();setStatus('Vorgang abgelehnt. Bitte Bestand, Preis und Gold prüfen.');refresh()
-        return false
-      }
-      if(response.status===401||response.status===403){
-        setStatus('Zugang oder Zuordnung geändert. Mit der ursprünglichen Berechtigung erneut bestätigen.')
-        refresh();return false
-      }
-      if(!response.ok)throw Error()
-      if('action' in ticket && ticket.action==='offer'){
-        const result=await response.json()
-        if(typeof result?.id!=='string')throw Error()
-      }else if(response.status!==204)throw Error()
-      finish();setStatus(confirmed);refresh()
-      return true
-    } catch {
-      setStatus('Bestätigung fehlt. Erneut bestätigen prüft denselben Vorgang.')
-      return false
-    } finally {sending.current=false;setBusy(false)}
-  }
-  return {pending,status,busy,submit}
-}
-
 function MerchantControls({campaign}:{campaign:string}){
   const base='/api/dm/campaigns/'+encodeURIComponent(campaign)
   const load=useCallback(async(signal:AbortSignal):Promise<Merchant>=>{
     const [catalogue,market]=await Promise.all([
-      read<{items:Item[]}>(base+'/items',signal),read<{offers:Merchant['offers']}>(base+'/shop',signal)
+      read<{items:Item[]}>(base+'/items',signal),read<Services & {offers:Merchant['offers']}>(base+'/shop',signal)
     ])
-    return {items:catalogue.items,offers:market.offers}
+    return {items:catalogue.items,...market}
   },[base])
   const {data,error,refresh}=useCatalogue(load)
   const create=useOrder<Extract<Order,{action:'offer'}>>(base+'/shop','offer','Angebot eröffnet.',refresh)
@@ -139,6 +88,7 @@ function MerchantControls({campaign}:{campaign:string}){
     </li>)}</ul>}
     {close.pending&&<button type="button" disabled={close.busy} onClick={()=>close.submit(close.pending!)}>Schließung erneut bestätigen</button>}
     <p role="status">{close.status}</p>
+    {data&&<MerchantServices url={base+'/shop'} items={data.items} data={data} refresh={refresh}/>}
   </section>
 }
 
@@ -146,7 +96,7 @@ export function MerchantShop({id}:{id:string}){
   return <MerchantControls key={id} campaign={id}/>
 }
 
-function CustomerControls({characterId,onPurchase}:{characterId:string,onPurchase:()=>void}){
+function CustomerControls({characterId,holdings,onPurchase}:{characterId:string,holdings:Holding[],onPurchase:()=>void}){
   const load=useCallback(async(signal:AbortSignal)=>{
     const next=await read<Catalogue>('/api/player/shop',signal)
     if(next.characterId!==characterId||typeof next.buyerScope!=='string'||!next.buyerScope)throw Error()
@@ -155,11 +105,11 @@ function CustomerControls({characterId,onPurchase}:{characterId:string,onPurchas
   const {data,error,refresh}=useCatalogue(load)
   return <section className="player-panel" id="handel" tabIndex={-1} aria-label="Händlerangebote"><h3>Händlerangebote</h3>
     {error&&<p role="alert">{error}</p>}
-    {data&&<CustomerOrders key={data.characterId+':'+data.buyerScope} data={data} refresh={refresh} onPurchase={onPurchase}/>}
+    {data&&<CustomerOrders key={data.characterId+':'+data.buyerScope} data={data} holdings={holdings} refresh={refresh} onPurchase={onPurchase}/>}
   </section>
 }
 
-function CustomerOrders({data,refresh,onPurchase}:{data:Catalogue,refresh:()=>void,onPurchase:()=>void}){
+function CustomerOrders({data,holdings,refresh,onPurchase}:{data:Catalogue,holdings:Holding[],refresh:()=>void,onPurchase:()=>void}){
   const {characterId,buyerScope}=data
   const buy=useOrder<Extract<Order,{expectedPrice:number}>>(
     '/api/player/shop/buy',characterId+':'+buyerScope,'Kauf bestätigt.',refresh)
@@ -176,9 +126,10 @@ function CustomerOrders({data,refresh,onPurchase}:{data:Catalogue,refresh:()=>vo
     {buy.pending&&buy.pending.characterId===characterId&&buy.pending.buyerScope===buyerScope&&<button type="button" disabled={buy.busy}
       onClick={()=>purchase(buy.pending!)}>Kauf erneut bestätigen</button>}
     <p role="status">{buy.status}</p>
+    <PlayerServices data={data} holdings={holdings} characterId={characterId} buyerScope={buyerScope} gold={data.gold} refresh={refresh} onTrade={onPurchase}/>
   </>
 }
 
-export function PlayerShop(props:{characterId:string,onPurchase:()=>void}){
+export function PlayerShop(props:{characterId:string,holdings:Holding[],onPurchase:()=>void}){
   return <CustomerControls key={props.characterId} {...props}/>
 }
