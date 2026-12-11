@@ -301,3 +301,12 @@
 .blueprint-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem; }
 .blueprint-workbench button { justify-self:start; }
 .blueprint-preview { padding:.8rem;border-left:2px solid var(--gold);background:#202b2e; }
+
+.item-card { flex:1; min-width:0; }
+.item-card summary { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; min-height:44px; cursor:pointer; }
+.item-card summary strong { overflow-wrap:anywhere; }
+.item-card summary::after { content:'▸'; color:var(--gold); margin-inline-start:auto; }
+.item-card[open] summary::after { content:'▾'; }
+.item-card dl { display:flex; flex-wrap:wrap; gap:.5rem 1.5rem; margin:.25rem 0 .75rem; }
+.item-card dt { font-size:.82rem; }
+.item-card dd { margin:0; font-weight:600; }

@@ -59,10 +59,12 @@ function migrate(db:DatabaseSync) {
 }
 
 export function inventoryFor(db:DatabaseSync,characterId:string) {
-  return db.prepare(`SELECT i.id,i.name,i.description,SUM(g.quantity) AS quantity,
+  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,SUM(g.quantity) AS quantity,
     COALESCE((SELECT t.equipped FROM treasury t WHERE t.character=g.character AND t.item=i.id AND t.action='equip' ORDER BY t.rowid DESC LIMIT 1),0) AS equipped
     FROM inventory_changes g JOIN items i ON i.id=g.item AND i.campaign=g.campaign
-    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>({id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1}))
+    LEFT JOIN blueprint_items b ON b.item=i.id AND b.campaign=i.campaign
+    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>({id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1,
+      ...(row.rarity===null?{}:{rarity:String(row.rarity),value:Number(row.value)})}))
 }
 
 const uuid = (value:unknown):value is string => typeof value==='string' &&

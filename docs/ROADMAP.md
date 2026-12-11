@@ -33,7 +33,7 @@ V0.1-Abnahme: Der DM kann mit zwei selbst erstellten Charakteren und einem Gegne
 | --- | --- | --- |
 | Charakterbogen | Freie Klasse, Stufe, sechs Attribute, Fähigkeiten mit Einsätzen und Rast sowie eigene kampagnenbezogene Klassenvorlagen mit optionaler Spezialisierung und Figurenzuweisung, siehe `tests/sheet.spec.ts` und `tests/class-profiles.spec.ts` | Regelwirksame Klassenmerkmale, Zauber und gemeinsam genutzte Ressourcen |
 | Kampf | Physische Würfe, Initiative, Angriffsbonus, private Zustandsmarker, protokollierte DM-Korrekturen, siehe `tests/battle.spec.ts` und `tests/party-turn.spec.ts` | Regelwirksame Zustände, Bossphasen und individuell zuweisbare Porträts |
-| Inventar | Besitz, ausgerüstete Kopie, Gruppenbeute und Gold, siehe `tests/treasury.spec.ts` | Slots, Voraussetzungen, Waffen- und Rüstungswerte mit Auswirkungen auf den Bogen, Item-Artwork |
+| Inventar | Besitz, ausgerüstete Kopie, Gruppenbeute, Gold und Detailkarten mit importierter Seltenheit und Basiswert in DM- und Spielerinventar, siehe `tests/treasury.spec.ts` und `tests/item-details.spec.ts` | Slots, Voraussetzungen, Waffen- und Rüstungswerte mit Auswirkungen auf den Bogen, Item-Artwork |
 | Projektion | PNG-Import, freigegebene Felder, getrennte Szene und Karte sowie Text-Handouts, siehe `tests/map-import.spec.ts` und `tests/display-handout.spec.ts` | Zoom und Drehung sowie praktische Prüfung von Rastermaß und WLAN auf den Zielgeräten |
 | Handel | Kauf, Verkauf und Schmieden mit Bestands-, Gold- und Wiederholungsprüfung, siehe `tests/shop.spec.ts` und `tests/shop-services.spec.ts` | Kontextansichten für Erkundung, Kampf, Handel und Rast mit den jeweils erlaubten Aktionen |
 

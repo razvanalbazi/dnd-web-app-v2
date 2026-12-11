@@ -1,8 +1,9 @@
+import {ItemCard,type ItemTraits} from './item-card.tsx'
 import {useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Character = {id:string, name:string}
 type Template = {name:string, description:string}
-type Item = Template & {id:string}
+type Item = ItemTraits & Template & {id:string}
 type Grant = {characterId:string, itemId:string, quantity:number}
 type Request<T> = T & {requestId:string}
 type Operation = 'items'|'grants'|'treasury'
@@ -129,7 +130,7 @@ function GrantForm({campaign,items,characters,onGranted}:{campaign:string,items:
         {!items.length&&<option value="">Zuerst eine Vorlage anlegen</option>}
         {items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      {selected?.description&&<p className="inventory-description">{selected.description}</p>}
+      {selected?.rarity&&selected.value!==undefined?<ItemCard key={selected.id} item={selected}/>:selected?.description&&<p className="inventory-description">{selected.description}</p>}
       <div className="inventory-recipient">
         <label>Empfänger<select required name="characterId" value={request.pending?.characterId??recipient?.id??''} onChange={e=>setCharacterId(e.target.value)}>
           {!characters.length&&<option value="">Zuerst einen Charakter anlegen</option>}
@@ -211,7 +212,7 @@ function EquipmentForm({campaign,stock,reload}:{campaign:string,stock:Treasury,r
     </select></label>
     {character&&<><p>Gold: {character.gold}</p>
       {character.inventory.length?<ul className="inventory-stacks">{character.inventory.map(item=><li key={item.id}>
-        <div><strong>{item.name}</strong><small>Menge {item.quantity}{item.equipped?' · Ausgerüstet':''}</small></div>
+        {item.rarity&&item.value!==undefined?<ItemCard item={item}/>:<div><strong>{item.name}</strong><small>Menge {item.quantity}{item.equipped?' · Ausgerüstet':''}</small></div>}
         <button type="button" disabled={!!request.pending||request.busy} aria-label={item.name+(item.equipped?' ablegen':' ausrüsten')}
           onClick={()=>request.submit({action:'equip',itemId:item.id,characterId:character.id,equipped:!item.equipped},reload)}>
           {item.equipped?'Ablegen':'Ausrüsten'}

@@ -1,8 +1,9 @@
+import {rarities} from './item-card.tsx'
 import {useState,type FormEvent} from 'react'
 import {parseBlueprintV2,type BlueprintV2} from '../shared/blueprint.ts'
 
 type Item=BlueprintV2['items'][number]
-const rarities={common:'Gewöhnlich',uncommon:'Ungewöhnlich',rare:'Selten'}
+
 
 export function CustomPreview({manifest,removeItem,removeRecipe}:{
   manifest:BlueprintV2, removeItem?:(id:string)=>void,removeRecipe?:(index:number)=>void
