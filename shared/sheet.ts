@@ -1,7 +1,18 @@
 export const attributes = ['Stärke','Geschicklichkeit','Konstitution','Intelligenz','Weisheit','Charisma'] as const
 export type Scores = Record<typeof attributes[number], number>
-export type Ability = {attackBonus?:number,name:string,description:string,maximum:number,remaining:number,recovery:'short'|'long'|'none'}
-export type Details = {scores:Scores,abilities:Ability[],revision:number}
+type Resource = {name:string,maximum:number,remaining:number,recovery:'short'|'long'|'none'}
+export type Pool = Resource & {id:string}
+export type Ability = Resource & {poolId?:string,attackBonus?:number,description:string}
+export function resourceFor(ability:Ability,pools:Pool[]):Ability|Pool|undefined {
+  return ability.poolId===undefined?ability:pools.find(pool=>pool.id===ability.poolId)
+}
+export function spendAbility(ability:Ability,pools:Pool[]):boolean {
+  const resource=resourceFor(ability,pools)
+  if(!resource||resource.remaining<1)return false
+  resource.remaining--
+  return true
+}
+export type Details = {scores:Scores,abilities:Ability[],pools:Pool[],revision:number}
 export function initialDetails():Details {
-  return { scores:Object.fromEntries(attributes.map(key=>[key,10])) as Scores, abilities:[], revision:0 }
+  return { scores:Object.fromEntries(attributes.map(key=>[key,10])) as Scores, abilities:[], pools:[], revision:0 }
 }

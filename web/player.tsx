@@ -1,3 +1,4 @@
+import {AbilityList} from './sheets.js'
 import {ItemCard,type ItemTraits} from './item-card.tsx'
 import {PlayerShop} from './shop.js'
 import {PublishedHandout} from './handouts.js'
@@ -76,7 +77,7 @@ export function Player() {
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
       })}</dl></section>
-      <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3>{sheet.details.abilities.length?sheet.details.abilities.map((a,i)=><div className="ability-row" key={i}><p><strong>{a.name}</strong> · {a.remaining}/{a.maximum}</p><p>{a.description}</p>{!!a.attackBonus&&<p>Angriffsbonus +{a.attackBonus}</p>}</div>):<p>Keine Fähigkeiten eingetragen.</p>}</section></>}
+      <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3><AbilityList details={sheet.details}/></section></>}
       <section id="inventar" tabIndex={-1} className="player-panel" aria-label="Inventar"><h3>Inventar</h3><p className="carried-gold">Gold: {sheet.gold}</p>
         {sheet.inventory.length ? <ul className="carried-items">{sheet.inventory.map(item=>
           <li key={item.id}>{item.rarity&&item.value!==undefined?<ItemCard item={item}/>:<details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span>{item.equipped&&<small>Ausgerüstet</small>}</summary>

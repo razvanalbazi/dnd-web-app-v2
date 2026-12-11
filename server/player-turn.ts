@@ -1,3 +1,4 @@
+import {resourceFor,spendAbility} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
@@ -55,7 +56,10 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
   const sheet=loadDetails(db,who.character)
   return {...base,phase:'attack',targets:targets.map(nameAndId),sheetRevision:sheet.revision,
     modifier:Math.floor((sheet.scores.Stärke-10)/2),
-    abilities:sheet.abilities.map(({name,remaining,attackBonus},index)=>({index,name,remaining,attackBonus:attackBonus??0}))} as const
+    abilities:sheet.abilities.map((a,index)=>{
+      const resource=resourceFor(a,sheet.pools)
+      return {index,name:a.name,remaining:resource?.remaining??0,attackBonus:a.attackBonus??0,poolName:a.poolId?resource?.name:undefined}
+    })} as const
 }
 function validate(b:Action){
   if(!b || !['attack','damage'].includes(b.action) || typeof b.requestId!=='string' ||
@@ -83,8 +87,7 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     let attackBonus=0
     if(body.ability!==undefined){
       const ability=sheet.abilities[body.ability]
-      if(!ability || ability.remaining<1)throw new Rejected(409)
-      ability.remaining--
+      if(!ability || !spendAbility(ability,sheet.pools))throw new Rejected(409)
       move=ability.name
       attackBonus=ability.attackBonus??0
       sheet.revision++

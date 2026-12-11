@@ -75,6 +75,14 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const customImport=await post('/api/dm/blueprints/import',customOrder)
   expect(customImport.ok()).toBe(true)
   const {id:customId}=await customImport.json()
+  const sheetPath=prefix+'/characters/'+characterId+'/sheet'
+  const poolId=crypto.randomUUID()
+  const pool={id:poolId,name:'Wegzeichen',maximum:3,remaining:2,recovery:'long'}
+  const abilities=['Spur lesen','Spur verdecken'].map(name=>({name,description:'',maximum:0,remaining:0,recovery:'none',poolId}))
+  const sheet=detail.characters[0].details
+  expect((await post(sheetPath,{action:'edit',revision:sheet.revision,scores:sheet.scores,pools:[pool],abilities})).ok()).toBe(true)
+  const beforeBackup=await(await request.get(origin+'/api/player')).json()
+  expect(beforeBackup.details.pools).toEqual([pool])
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -106,7 +114,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,classProfile:{name:'Wegkundige',specialization:'Passwacht'},inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
-  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({handout})
+  const restoredSheet=await(await request.get(origin+'/api/player')).json()
+  expect(restoredSheet.details).toEqual(beforeBackup.details)
+  expect(restoredSheet).toMatchObject({handout})
   expect((await(await request.get(url+'/projection')).json()).layers).toMatchObject({asset,liveAsset:asset,mask:0})
   expect((await request.get(url+'/map/'+asset)).headers()['content-type']).toContain('image/png')
   expect((await treasury(goldPayment)).status()).toBe(204)

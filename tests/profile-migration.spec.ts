@@ -36,6 +36,17 @@ test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', a
       expect((await post(url,{name:'Runa',hp:15})).status()).toBe(204)
       expect((await post(url,{name:'Runa',hp:12,level:21})).status()).toBe(400)
       expect(view()).toMatchObject({hp:15,archetype:'Späherin',level:4})
+      const oldAbility={name:'Wachblick',description:'',maximum:3,remaining:2,recovery:'short'}
+      const scores={Stärke:10,Geschicklichkeit:11,Konstitution:12,Intelligenz:13,Weisheit:14,Charisma:15}
+      const writer=new DatabaseSync(join(dir,'spieltisch.sqlite'))
+      try {
+        writer.prepare('INSERT INTO character_details(character,contents) VALUES (?,?)').run('figur',JSON.stringify({abilities:[oldAbility],scores,revision:7}))
+      } finally { writer.close() }
+      const spent=await post(url+'/sheet',{action:'use',revision:7,index:0})
+      expect(spent.ok()).toBe(true)
+      expect(await spent.json()).toMatchObject({revision:8,pools:[],scores,abilities:[{...oldAbility,remaining:1}]})
+      const rested=await post(url+'/sheet',{action:'short',revision:8})
+      expect(await rested.json()).toMatchObject({revision:9,pools:[],abilities:[{...oldAbility,remaining:3}]})
     } finally { reader.close() }
   } finally {
     if(child.exitCode===null&&child.signalCode===null){const done=once(child,'exit');child.kill();await done}
