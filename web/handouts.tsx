@@ -38,13 +38,20 @@ function Editor({id}:{id:string}){
     const action=((event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null)?.value??'save'
     setBusy(true)
     try{
-      const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({action,revision:saved.revision,...(action==='revoke'?{}:{title,text})})})
+      const onDisplay=action==='handout'
+      const destination=onDisplay?'/api/dm/campaigns/'+encodeURIComponent(id)+'/projection':url
+      const response=await fetch(destination,{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action,revision:saved.revision,...(onDisplay?{title:saved.title,text:saved.text}:action==='revoke'?{}:{title,text})})})
       if(response.status===409){
         setConflict(true);setStatus('Das Handout wurde inzwischen geändert. Dein Entwurf bleibt hier sichtbar.')
         return
       }
       if(!response.ok)throw Error()
+      if(onDisplay){
+        window.dispatchEvent(new CustomEvent('spieltisch:display-handout',{detail:{campaign:id,title:saved.title}}))
+        setStatus('Handout auf dem Beamer freigegeben.')
+        return
+      }
       const next:Draft=await response.json()
       setSaved(next)
       if(action==='save'){setTitle(next.title);setText(next.text)}
@@ -59,6 +66,7 @@ function Editor({id}:{id:string}){
       <label>Handout-Text<textarea rows={5} maxLength={4000} value={text} onChange={event=>setText(event.target.value)}/></label>
       <button value="save" disabled={!dirty}>Handout-Entwurf speichern</button>
       <button value="publish" disabled={dirty||!title.trim()||!text.trim()}>Für zugewiesene Spieler freigeben</button>
+      <button value="handout" disabled={dirty||!title.trim()||!text.trim()}>Handout auf Beamer zeigen</button>
       <button value="revoke" disabled={!saved.published}>Handout-Freigabe widerrufen</button>
     </fieldset></form>}
     {saved?.published&&<details><summary>Freigegebene Fassung</summary><PublishedHandout handout={saved.published}/></details>}

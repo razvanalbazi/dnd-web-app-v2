@@ -32,3 +32,8 @@
 @media (min-width:900px) and (max-width:1250px){
  .dm-table:has(.dm-battle-actions) .dm-scene:has(.scene-settings[open]) :is(.map,.atmosphere){height:10rem}
 }
+
+.projected-handout{min-height:100dvh;max-height:100dvh;overflow:auto;display:grid;align-items:safe center;justify-items:center;text-align:left;padding:clamp(1.5rem,5vw,6rem);background:radial-gradient(ellipse at 74% 0%,#344445,#172326 64%);color:#f3ead7}
+.projected-handout>div{width:min(100%,54ch);border-left:3px solid #c0a46a;padding:clamp(1rem,2vw,2.5rem);font:400 clamp(1.3rem,2.15vw,2.65rem)/1.55 Georgia,serif;overflow-wrap:anywhere}
+.projection .projected-handout h1{margin:0 0 .55em;font:500 clamp(2rem,4.4vw,5rem)/1.1 Georgia,serif;color:#f8ecd3}
+.projected-handout p{white-space:pre-wrap;color:inherit;font:inherit}

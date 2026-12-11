@@ -81,7 +81,7 @@ export function mapRoutes(app:FastifyInstance,db:DatabaseSync,notify:(campaign:s
  })
  app.get<{Params:{revision:string}}>('/api/display/map/:revision',(req,res)=>{
   const token=req.headers.cookie?.match(/(?:^|;\s*)display=([\w-]+)/)?.[1]??''
-  const row=db.prepare(`SELECT m.rendered FROM map_layers m JOIN scenes s ON s.campaign=m.campaign WHERE s.session=? AND s.sessionExpires>? AND s.black=0 AND s.published_mode='map' AND m.revision=?`).get(createHash('sha256').update(token).digest('hex'),Date.now(),req.params.revision)
+  const row=db.prepare(`SELECT m.rendered FROM map_layers m JOIN scenes s ON s.campaign=m.campaign WHERE s.session=? AND s.sessionExpires>? AND s.black=0 AND s.published_mode='map' AND NOT EXISTS(SELECT 1 FROM display_handouts h WHERE h.campaign=s.campaign) AND m.revision=?`).get(createHash('sha256').update(token).digest('hex'),Date.now(),req.params.revision)
   if(!row?.rendered)return res.code(404).send()
   return res.type('image/png').header('X-Content-Type-Options','nosniff').send(Buffer.from(row.rendered as Uint8Array))
  })
@@ -91,7 +91,7 @@ export function mapRoutes(app:FastifyInstance,db:DatabaseSync,notify:(campaign:s
   db.exec('BEGIN IMMEDIATE')
   try{
    const current=mapDraft(db,id)
-   const visible=db.prepare("SELECT 1 FROM scenes WHERE campaign=? AND black=0 AND published_mode='map'").get(id)
+   const visible=db.prepare("SELECT 1 FROM scenes WHERE campaign=? AND black=0 AND published_mode='map' AND NOT EXISTS(SELECT 1 FROM display_handouts WHERE campaign=scenes.campaign)").get(id)
    if(!visible||current.asset!==b.asset||current.liveAsset!==b.asset||current.revision!==b.revision||current.mask!==b.expected){db.exec('ROLLBACK');return res.code(409).send()}
    if(current.mask!==b.mask)setMask(db,id,b.asset,b.mask)
    db.exec('COMMIT')

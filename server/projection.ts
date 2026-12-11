@@ -29,7 +29,10 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
  const listeners=new Map<ServerResponse,string>()
  const snapshot=(id:string)=>{
   const row=db.prepare('SELECT published,published_mode AS mode,grid,black FROM scenes WHERE campaign=?').get(id)
-  if(!row||row.black||!row.published||!validMode(row.mode))return {black:true}
+  if(!row||row.black)return {black:true}
+  const handout=db.prepare('SELECT title AS published,body AS text FROM display_handouts WHERE campaign=?').get(id)
+  if(handout)return {black:0,mode:'handout',...handout}
+  if(!row.published||!validMode(row.mode))return {black:true}
   const revision=row.mode==='map'?mapRevision(db,id):null
   return row.mode==='map'?{...(revision?{revision}:{}),published:row.published,mode:row.mode,grid:row.grid,black:0}
     :{published:row.published,mode:row.mode,black:0}
@@ -37,16 +40,17 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
  const send=(id:string)=>{for(const [stream,campaign] of listeners)if(id===campaign)stream.write('data: '+JSON.stringify(snapshot(id))+'\n\n')}
  mapRoutes(app,db,send)
  const endpoint='/api/dm/campaigns/:campaign/projection'
- type Route={Params:{campaign:string},Body:{asset?:string|null,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
+ type Route={Params:{campaign:string},Body:{text?:string,revision?:number,asset?:string|null,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
  app.get<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
   const row=db.prepare('SELECT mode,draft,atmosphere,published,published_mode AS publishedMode,grid,black FROM scenes WHERE campaign=?').get(id)
   const mode=row?.mode==='atmosphere'?'atmosphere':'map'
   const drafts={map:row?.draft??'',atmosphere:row?.atmosphere??''}
-  return {layers:mapDraft(db,id),draft:drafts[mode],mode,drafts,published:row?.published??null,publishedMode:row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
+  const projected=db.prepare('SELECT title FROM display_handouts WHERE campaign=?').get(id)
+  return {layers:mapDraft(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
  })
- app.post<Route>(endpoint,(req,res)=>{
+ app.post<Route>(endpoint,{bodyLimit:24576},(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
   db.prepare('INSERT OR IGNORE INTO scenes(campaign) VALUES (?)').run(id)
@@ -63,6 +67,20 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
     if(typeof body.title!=='string'||!body.title.trim()||body.title.length>100)return res.code(400).send()
     if(!db.prepare(`UPDATE scenes SET ${column}=? WHERE campaign=? AND mode=?`).run(body.title.trim(),id,mode).changes)return res.code(409).send()
     return res.code(204).send()
+   case 'handout':{
+    if(typeof body.title!=='string'||typeof body.text!=='string'||!Number.isSafeInteger(body.revision))return res.code(400).send()
+    db.exec('BEGIN IMMEDIATE')
+    try{
+     const selected=db.prepare(`INSERT INTO display_handouts(campaign,title,body)
+      SELECT campaign,title,body FROM handouts WHERE campaign=? AND revision=? AND title=? AND body=?
+      AND length(trim(title))>0 AND length(trim(body))>0
+      ON CONFLICT(campaign) DO UPDATE SET title=excluded.title,body=excluded.body`).run(id,body.revision!,body.title,body.text)
+     if(!selected.changes){db.exec('ROLLBACK');return res.code(409).send()}
+     db.prepare('UPDATE scenes SET black=0 WHERE campaign=?').run(id)
+     db.exec('COMMIT')
+    }catch(error){db.exec('ROLLBACK');throw error}
+    break
+   }
    case 'publish':{
     if(typeof body.title!=='string')return res.code(400).send()
     db.exec('BEGIN IMMEDIATE')
@@ -71,7 +89,8 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
      const updated=db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0
        WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,id,mode,body.title.trim())
      if(!updated.changes||(mode==='map'&&!publishMap(db,id,body.asset))){db.exec('ROLLBACK');return res.code(409).send()}
-     if(mode==='map'&&(before?.black||before?.published_mode!=='map'))db.prepare('UPDATE map_layers SET revision=? WHERE campaign=? AND live IS NOT NULL').run(randomUUID(),id)
+     const replacedHandout=db.prepare('DELETE FROM display_handouts WHERE campaign=?').run(id).changes
+     if(mode==='map'&&(replacedHandout||before?.black||before?.published_mode!=='map'))db.prepare('UPDATE map_layers SET revision=? WHERE campaign=? AND live IS NOT NULL').run(randomUUID(),id)
      db.exec('COMMIT')
     }catch(error){db.exec('ROLLBACK');throw error}
     break

@@ -3,9 +3,10 @@ import {useEffect,useId,useRef,useState} from 'react'
 
 type Mode='map'|'atmosphere'
 type Drafts=Record<Mode,string>
-type State={revision?:string,published?:string, black:boolean, mode?:Mode, grid?:number}
+type PublishedMode=Mode|'handout'
+type State={revision?:string,published?:string,text?:string,black:boolean,mode?:PublishedMode,grid?:number}
 type ProjectionRecord={
-  layers:Layers,mode:Mode, drafts:Drafts, published:string|null, publishedMode:Mode|null,
+  layers:Layers,mode:Mode, drafts:Drafts, published:string|null, publishedMode:PublishedMode|null,
   black:boolean, grid:number
 }
 
@@ -54,7 +55,7 @@ export function Projection({id}:{id:string}){
  const [mode,setMode]=useState<Mode>('map')
  const [edits,setEdits]=useState<Drafts>({map:'',atmosphere:''}),[saved,setSaved]=useState<Drafts>({map:'',atmosphere:''})
  const [grid,setGrid]=useState(48),[appliedGrid,setAppliedGrid]=useState(48)
- const [published,setPublished]=useState<string|null>(null),[publishedMode,setPublishedMode]=useState<Mode|null>(null)
+ const [published,setPublished]=useState<string|null>(null),[publishedMode,setPublishedMode]=useState<PublishedMode|null>(null)
  const [black,setBlack]=useState<boolean|null>(null),[link,setLink]=useState(''),[status,setStatus]=useState('')
  const [busy,setBusy]=useState(false),sending=useRef(false)
  const [measured,setMeasured]=useState(''),[target,setTarget]=useState('25')
@@ -76,6 +77,16 @@ export function Projection({id}:{id:string}){
   }).catch(()=>{if(!controller.signal.aborted)setStatus('Vorschau konnte nicht geladen werden.')})
   return ()=>controller.abort()
  },[url])
+
+ useEffect(()=>{
+  function handoutConfirmed(event:Event){
+   const details=(event as CustomEvent<{campaign:string,title:string}>).detail
+   if(details?.campaign!==id)return
+   setPublishedMode('handout');setPublished(details.title);setBlack(false);setMeasured('')
+  }
+  window.addEventListener('spieltisch:display-handout',handoutConfirmed)
+  return ()=>window.removeEventListener('spieltisch:display-handout',handoutConfirmed)
+ },[id])
 
  async function action(operation:'mode'|'invite'|'draft'|'publish'|'black'|'grid',nextMode:Mode=mode){
   if(sending.current)return
@@ -102,7 +113,7 @@ export function Projection({id}:{id:string}){
    setStatus(({mode:'Szenentyp für den Entwurf gewählt.',invite:'Beamerlink bereit.',draft:'Entwurf gespeichert.',publish:'Szene freigegeben.',black:'Schwarzbild aktiv.',grid:'Raster übernommen.'})[operation])
   }catch{setStatus('Aktion fehlgeschlagen.')}finally{sending.current=false;setBusy(false)}
  }
- return <section className="scene-console"><div className="scene-heading"><h3>Projektion</h3><span className="scene-state"><i aria-hidden="true"/>{black===null?'Beamerstatus unbekannt':black?'Schwarzbild aktiv':matchesLive?'Szene freigegeben':'Private Vorschau'}</span></div>
+ return <section className="scene-console"><div className="scene-heading"><h3>Projektion</h3><span className="scene-state"><i aria-hidden="true"/>{black===null?'Beamerstatus unbekannt':black?'Schwarzbild aktiv':publishedMode==='handout'?'Handout auf dem Beamer':matchesLive?'Szene freigegeben':'Private Vorschau'}</span></div>
  <Scene src={layers.asset?'/api/dm/campaigns/'+id+'/map/'+layers.asset:undefined} mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid}/>
  <div className="scene-toolbar"><button disabled={busy||!saved[mode]||saved[mode]!==title.trim()} onClick={()=>action('publish')}>Szene freigeben</button><button className="secondary" disabled={busy} onClick={()=>action('black')}>Schwarzbild</button><button className="secondary" disabled={busy} onClick={()=>action('invite')}>Beamer verbinden</button></div>
  <details className="scene-settings" ref={settings}><summary>Szenenentwurf und Raster</summary><div>
@@ -136,5 +147,7 @@ export function Display(){
   const change=()=>setFull(!!document.fullscreenElement);document.addEventListener('fullscreenchange',change)
   return()=>{window.removeEventListener('hashchange',switchDisplay);live=false;stream?.close();document.removeEventListener('fullscreenchange',change)}
  },[])
- return <main className={'projection '+(scene?'live':'')}>{scene?(scene.black?<div className="black" aria-label="Schwarzbild"/>:<Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode={scene.mode??'map'} title={scene.published??''} grid={scene.grid??48}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
+ return <main className={'projection '+(scene?'live':'')}>{scene?(scene.black?<div className="black" aria-label="Schwarzbild"/>:scene.mode==='handout'?<article className="projected-handout" aria-label="Handout auf dem Beamer" tabIndex={0}>
+   <div><h1>{scene.published}</h1><p>{scene.text}</p></div>
+  </article>:<Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode={scene.mode??'map'} title={scene.published??''} grid={scene.grid??48}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
 }

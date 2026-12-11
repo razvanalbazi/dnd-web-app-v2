@@ -47,3 +47,5 @@ Unter „Projektion“ den Szenentyp wählen. Atmosphäre und taktische Karte be
 Eine lokale PNG-Karte darf bis zu 8 MiB, höchstens 2048 Pixel pro Seite und insgesamt 2.097.152 Pixel haben. Der Import übernimmt die Bildpixel in die Kampagnendatenbank. Eine neu freigegebene Karte startet vollständig verdeckt. Unter „Karte importieren und aufdecken“ gibt der DM einzelne der 16 Kartenbereiche frei. Der Beamer erhält ein gerendertes Bild der freigegebenen Bereiche.
 
 Unter „Handout“ Titel und Text anlegen. „Für zugewiesene Spieler freigeben“ zeigt die gespeicherte Fassung im Player Companion derselben Kampagne. Weitere Bearbeitungen bleiben bis zur nächsten Freigabe privat. „Handout-Freigabe widerrufen“ entfernt die Fassung aus der Spieleransicht.
+
+„Handout auf Beamer zeigen“ projiziert den gespeicherten Text unabhängig von der Spielerfreigabe. „Schwarzbild“ schaltet die Projektion dunkel. „Szene freigeben“ kehrt zur ausgewählten Karte oder Atmosphäre zurück.
