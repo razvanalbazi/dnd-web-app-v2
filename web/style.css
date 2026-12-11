@@ -27,3 +27,8 @@
  .dm-table:has(.dm-battle-actions) .scene-settings>div>label:first-child:has(select) { grid-column:auto; }
  .dm-table:has(.dm-battle-actions) .scene-settings>div>label:has(input[type=number]) { grid-column:1/3; }
 }
+
+.reveal-cells{display:grid;grid-template-columns:repeat(4,1fr);gap:.3rem}.reveal-cells button[aria-pressed=true]{outline:2px solid currentColor}.map-import p{font-size:.86rem}.map img[src^='/api/']{object-fit:contain}
+@media (min-width:900px) and (max-width:1250px){
+ .dm-table:has(.dm-battle-actions) .dm-scene:has(.scene-settings[open]) :is(.map,.atmosphere){height:10rem}
+}

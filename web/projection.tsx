@@ -1,10 +1,11 @@
+import {MapEditor,type Layers} from './map-editor.js'
 import {useEffect,useId,useRef,useState} from 'react'
 
 type Mode='map'|'atmosphere'
 type Drafts=Record<Mode,string>
-type State={published?:string, black:boolean, mode?:Mode, grid?:number}
+type State={revision?:string,published?:string, black:boolean, mode?:Mode, grid?:number}
 type ProjectionRecord={
-  mode:Mode, drafts:Drafts, published:string|null, publishedMode:Mode|null,
+  layers:Layers,mode:Mode, drafts:Drafts, published:string|null, publishedMode:Mode|null,
   black:boolean, grid:number
 }
 
@@ -43,12 +44,13 @@ function Atmosphere({title}:{title:string}){
  </div>
 }
 
-function Scene({mode,title,grid}:{mode:Mode,title:string,grid:number}){
+function Scene({mode,title,grid,src}:{mode:Mode,title:string,grid:number,src?:string}){
  if(mode==='atmosphere')return <Atmosphere title={title}/>
- return <div className="map" aria-label={'Karte '+title}><img className="ford-map" src="/art/ford.webp" alt="Flussfurt mit bewaldeten Ufern und überwachsenen Ruinen aus der Vogelperspektive"/><div className="grid" style={{backgroundSize:grid+'px '+grid+'px'}}/><strong>{title}</strong></div>
+ return <div className="map" aria-label={'Karte '+title}><img className="ford-map" src={src??"/art/ford.webp"} alt={src?"Importierte taktische Karte":"Flussfurt mit bewaldeten Ufern und überwachsenen Ruinen aus der Vogelperspektive"}/><div className="grid" style={{backgroundSize:grid+'px '+grid+'px'}}/><strong>{title}</strong></div>
 }
 
 export function Projection({id}:{id:string}){
+ const [layers,setLayers]=useState<Layers>({asset:null,liveAsset:null,mask:0,revision:null})
  const [mode,setMode]=useState<Mode>('map')
  const [edits,setEdits]=useState<Drafts>({map:'',atmosphere:''}),[saved,setSaved]=useState<Drafts>({map:'',atmosphere:''})
  const [grid,setGrid]=useState(48),[appliedGrid,setAppliedGrid]=useState(48)
@@ -62,14 +64,14 @@ export function Projection({id}:{id:string}){
  const settings=useRef<HTMLDetailsElement>(null)
  const url='/api/dm/campaigns/'+id+'/projection'
  const title=edits[mode]
- const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'||grid===appliedGrid)
+ const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'||(grid===appliedGrid&&layers.asset===layers.liveAsset))
 
  useEffect(()=>{
   const controller=new AbortController()
   fetch(url,{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error();return r.json()}).then((s:ProjectionRecord)=>{
    if(controller.signal.aborted)return
    if(settings.current)settings.current.open=!s.drafts[s.mode]
-   setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
+   setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
    setMeasured('');setPublished(s.published);setPublishedMode(s.publishedMode);setBlack(!!s.black)
   }).catch(()=>{if(!controller.signal.aborted)setStatus('Vorschau konnte nicht geladen werden.')})
   return ()=>controller.abort()
@@ -80,7 +82,7 @@ export function Projection({id}:{id:string}){
   sending.current=true;setBusy(true)
   try{
    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:operation,mode:nextMode,title,grid,...(operation==='grid'?{expectedGrid:appliedGrid}:{})
+    action:operation,mode:nextMode,title,grid,...(operation==='publish'&&mode==='map'?{asset:layers.asset}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
    })})
    if(r.status===409&&operation==='grid'){
     const latest=await fetch(url)
@@ -93,7 +95,7 @@ export function Projection({id}:{id:string}){
    if(!r.ok)throw Error()
    if(operation==='mode'){setMode(nextMode);setMeasured('')}
    if(operation==='invite')setLink(location.origin+'/display#'+(await r.json()).code)
-   if(operation==='publish'){setPublished(title.trim());setPublishedMode(mode);setBlack(false)}
+   if(operation==='publish'){if(mode==='map'){const fresh=await fetch(url);if(!fresh.ok)throw Error();setLayers((await fresh.json()).layers)};setPublished(title.trim());setPublishedMode(mode);setBlack(false)}
    if(operation==='black')setBlack(true)
    if(operation==='grid'){setAppliedGrid(grid);setMeasured('')}
    if(operation==='draft')setSaved(previous=>({...previous,[mode]:title.trim()}))
@@ -101,12 +103,13 @@ export function Projection({id}:{id:string}){
   }catch{setStatus('Aktion fehlgeschlagen.')}finally{sending.current=false;setBusy(false)}
  }
  return <section className="scene-console"><div className="scene-heading"><h3>Projektion</h3><span className="scene-state"><i aria-hidden="true"/>{black===null?'Beamerstatus unbekannt':black?'Schwarzbild aktiv':matchesLive?'Szene freigegeben':'Private Vorschau'}</span></div>
- <Scene mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid}/>
+ <Scene src={layers.asset?'/api/dm/campaigns/'+id+'/map/'+layers.asset:undefined} mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid}/>
  <div className="scene-toolbar"><button disabled={busy||!saved[mode]||saved[mode]!==title.trim()} onClick={()=>action('publish')}>Szene freigeben</button><button className="secondary" disabled={busy} onClick={()=>action('black')}>Schwarzbild</button><button className="secondary" disabled={busy} onClick={()=>action('invite')}>Beamer verbinden</button></div>
  <details className="scene-settings" ref={settings}><summary>Szenenentwurf und Raster</summary><div>
  <label>Szenentyp<select value={mode} disabled={busy||black===null} onChange={e=>action('mode',e.target.value as Mode)}><option value="map">Taktische Karte</option><option value="atmosphere">Atmosphäre</option></select></label>
  <label>Szenentitel<input maxLength={100} disabled={busy} value={title} onChange={e=>setEdits({...edits,[mode]:e.target.value})}/></label><button disabled={busy||!title.trim()} onClick={()=>action('draft')}>Entwurf speichern</button>
  {mode==='map'&&<><label>Rasterweite in Pixeln<input type="number" min="8" max="240" disabled={busy} value={grid} onChange={e=>setGrid(Number(e.target.value))}/></label><button disabled={busy} onClick={()=>action('grid')}>Raster übernehmen</button></>}</div>
+ {mode==='map'&&<MapEditor campaign={id} layers={layers} visible={publishedMode==='map'&&black===false} onChange={setLayers}/>}
  {mode==='map'&&publishedMode==='map'&&black===false&&<details><summary>Raster am Tisch einmessen</summary>
  <p>Auf der projizierten Karte fünf Rasterfelder von Linie zu Linie messen. Aktuelle Rasterweite: {appliedGrid} Pixel.</p>
  <label>Gemessene Breite von fünf Feldern (mm)<input type="number" min="0.1" step="any" value={measured} onChange={e=>setMeasured(e.target.value)}/></label>
@@ -133,5 +136,5 @@ export function Display(){
   const change=()=>setFull(!!document.fullscreenElement);document.addEventListener('fullscreenchange',change)
   return()=>{window.removeEventListener('hashchange',switchDisplay);live=false;stream?.close();document.removeEventListener('fullscreenchange',change)}
  },[])
- return <main className={'projection '+(scene?'live':'')}>{scene?(scene.black?<div className="black" aria-label="Schwarzbild"/>:<Scene mode={scene.mode??'map'} title={scene.published??''} grid={scene.grid??48}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
+ return <main className={'projection '+(scene?'live':'')}>{scene?(scene.black?<div className="black" aria-label="Schwarzbild"/>:<Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode={scene.mode??'map'} title={scene.published??''} grid={scene.grid??48}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
 }

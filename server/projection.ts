@@ -1,7 +1,8 @@
+import {mapDraft,mapRevision,mapRoutes,publishMap} from './map-images.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import type {ServerResponse} from 'node:http'
-import {randomBytes,createHash} from 'node:crypto'
+import {randomBytes,randomUUID,createHash} from 'node:crypto'
 
 type Mode = 'map'|'atmosphere'
 const validMode = (value:unknown):value is Mode => value==='map'||value==='atmosphere'
@@ -29,19 +30,21 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
  const snapshot=(id:string)=>{
   const row=db.prepare('SELECT published,published_mode AS mode,grid,black FROM scenes WHERE campaign=?').get(id)
   if(!row||row.black||!row.published||!validMode(row.mode))return {black:true}
-  return row.mode==='map'?{published:row.published,mode:row.mode,grid:row.grid,black:0}
+  const revision=row.mode==='map'?mapRevision(db,id):null
+  return row.mode==='map'?{...(revision?{revision}:{}),published:row.published,mode:row.mode,grid:row.grid,black:0}
     :{published:row.published,mode:row.mode,black:0}
  }
  const send=(id:string)=>{for(const [stream,campaign] of listeners)if(id===campaign)stream.write('data: '+JSON.stringify(snapshot(id))+'\n\n')}
+ mapRoutes(app,db,send)
  const endpoint='/api/dm/campaigns/:campaign/projection'
- type Route={Params:{campaign:string},Body:{action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
+ type Route={Params:{campaign:string},Body:{asset?:string|null,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
  app.get<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
   const row=db.prepare('SELECT mode,draft,atmosphere,published,published_mode AS publishedMode,grid,black FROM scenes WHERE campaign=?').get(id)
   const mode=row?.mode==='atmosphere'?'atmosphere':'map'
   const drafts={map:row?.draft??'',atmosphere:row?.atmosphere??''}
-  return {draft:drafts[mode],mode,drafts,published:row?.published??null,publishedMode:row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
+  return {layers:mapDraft(db,id),draft:drafts[mode],mode,drafts,published:row?.published??null,publishedMode:row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
  })
  app.post<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
@@ -60,10 +63,19 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
     if(typeof body.title!=='string'||!body.title.trim()||body.title.length>100)return res.code(400).send()
     if(!db.prepare(`UPDATE scenes SET ${column}=? WHERE campaign=? AND mode=?`).run(body.title.trim(),id,mode).changes)return res.code(409).send()
     return res.code(204).send()
-   case 'publish':
-    if(typeof body.title!=='string'||!db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0
-      WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,id,mode,body.title.trim()).changes)return res.code(409).send()
+   case 'publish':{
+    if(typeof body.title!=='string')return res.code(400).send()
+    db.exec('BEGIN IMMEDIATE')
+    try{
+     const before=db.prepare('SELECT black,published_mode FROM scenes WHERE campaign=?').get(id)
+     const updated=db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0
+       WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,id,mode,body.title.trim())
+     if(!updated.changes||(mode==='map'&&!publishMap(db,id,body.asset))){db.exec('ROLLBACK');return res.code(409).send()}
+     if(mode==='map'&&(before?.black||before?.published_mode!=='map'))db.prepare('UPDATE map_layers SET revision=? WHERE campaign=? AND live IS NOT NULL').run(randomUUID(),id)
+     db.exec('COMMIT')
+    }catch(error){db.exec('ROLLBACK');throw error}
     break
+   }
    case 'black':db.prepare('UPDATE scenes SET black=1 WHERE campaign=?').run(id);break
    case 'grid':
     if(mode!=='map')return res.code(400).send()
