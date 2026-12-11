@@ -1,3 +1,4 @@
+import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Hero=Named & {hp:number}
@@ -41,7 +42,7 @@ export function Campaigns(){
  <Editor label="Neuer Charakter" hp={10} save={async(name,hp)=>{await api(url+'/characters',{name,hp});await refresh(active.id)}}/>
  <h3>Spielerzugänge</h3><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>{link&&<label>Einladungslink<input readOnly value={link} onFocus={e=>e.target.select()}/></label>}
  <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button>
- {active.members.map(m=><div key={m.id}><label>{m.name}<select value={m.character??''} onChange={e=>{const character=e.target.value;action(async()=>{await api(url+'/members/'+m.id,{character});await refresh(active.id)})}}><option value="" disabled>Figur zuweisen</option>{active.characters.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label><button onClick={()=>action(async()=>{await api(url+'/members/'+m.id+'/revoke',{});await refresh(active.id)})}>Zugang widerrufen</button></div>)}</article>}<p role="alert">{error}</p></section>
+ {active.members.map(m=><div key={m.id}><label>{m.name}<select value={m.character??''} onChange={e=>{const character=e.target.value;action(async()=>{await api(url+'/members/'+m.id,{character});await refresh(active.id)})}}><option value="" disabled>Figur zuweisen</option>{active.characters.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label><button onClick={()=>action(async()=>{await api(url+'/members/'+m.id+'/revoke',{});await refresh(active.id)})}>Zugang widerrufen</button></div>)}<Projection id={active.id}/></article>}<p role="alert">{error}</p></section>
 }
 type Sheet={player:string,campaign:string,hero:string|null,hp:number|null}
 export function Player(){

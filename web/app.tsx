@@ -1,3 +1,4 @@
+import {Display} from './projection.js'
 import {Campaigns,Player} from './campaigns.js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -38,7 +39,7 @@ const roles = [
 ]
 function App() {
   const path = location.pathname
-  if(path === '/display') return <main className="projection"><h1>Battlefield Display</h1><p>Wartet auf eine freigegebene Szene.</p></main>
+  if(path === '/display') return <Display/>
   return <main><header><a href="/">Spieltisch</a></header>{path === '/dm' ? <Studio/> : path === '/player' ? <Player/> : <><h1>Am Spieltisch</h1><p>Wähle deinen Zugang für den Spielabend.</p><nav>{roles.map(([url,name,description])=><a href={url} key={url}><strong>{name}</strong><span>{description}</span><i aria-hidden="true">↗</i></a>)}</nav></>}</main>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
