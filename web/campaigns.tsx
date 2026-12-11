@@ -1,3 +1,4 @@
+import {ContentStudio} from './blueprints.js'
 import {MerchantShop} from './shop.js'
 import {HandoutEditor} from './handouts.js'
 import {Inventory} from './inventory.js'
@@ -76,7 +77,8 @@ export function Campaigns(){
   {id:'dm-shop',label:'Händler',symbol:'◇'},
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
-  {id:'dm-library',label:'Kampagnen',symbol:'▤'}
+  {id:'dm-library',label:'Kampagnen',symbol:'▤'},
+  {id:'dm-content-studio',label:'Content Studio',symbol:'✧'}
  ]
  return <section className={'dm-workspace'+(collapsed?' rail-folded':'')}>
   <aside className="dm-rail">
@@ -85,7 +87,7 @@ export function Campaigns(){
     <span aria-hidden="true">☰</span><span className="rail-text">Navigation</span>
    </button>
    <nav id="dm-navigation" aria-label="Studio-Bereiche">
-    {pages.filter(item=>active||item.id==='dm-library').map(item=><a key={item.id} href={'#'+item.id} title={item.label} aria-label={item.label} aria-current={currentSection===item.id?'location':undefined}>
+    {pages.filter(item=>active||(item.id==='dm-library'||item.id==='dm-content-studio')).map(item=><a key={item.id} href={'#'+item.id} title={item.label} aria-label={item.label} aria-current={currentSection===item.id?'location':undefined}>
      <span aria-hidden="true" className="rail-icon">{item.symbol}</span><span className="rail-text">{item.label}</span>
     </a>)}
    </nav>
@@ -133,6 +135,7 @@ export function Campaigns(){
     {active&&<Editor key={active.id} label="Kampagnenname" initial={active.name} save={async(name)=>{await api(url,{name});await refresh(active.id)}}/>}
     <Editor label="Neue Kampagne" save={async(name)=>{const result=await api<Named>(base,{name});await choose(result.id)}}/>
    </section>
+   <ContentStudio active={active} onCreated={choose}/>
    <p role="alert">{error}</p>
   </div>
  </section>

@@ -57,3 +57,11 @@ Die Spielleitung wählt eine Gegenstandsvorlage der Kampagne und legt für das A
 Für den Verkauf legt die Spielleitung fest, welchen Gegenstand der Händler zu welchem Stückpreis und in welcher Höchstmenge ankauft. Mit einem bestätigten Verkauf gibt die Figur ein Stück aus ihrem Inventar ab und erhält den angebotenen Goldbetrag.
 
 Für ein Schmiederezept wählt die Spielleitung eine Materialvorlage, die benötigte Stückzahl, die Goldgebühr und eine andere Vorlage als Ergebnis. Ein Schmiedeauftrag verbraucht die angegebenen Materialien und die Gebühr und liefert der Figur ein Stück des Ergebnisses. Eine ausgerüstete Kopie muss vor ihrem Verbrauch abgelegt werden. Die Spielleitung kann Ankaufsangebote und Rezepte schließen.
+
+## Kampagnenvorlagen im Content Studio
+
+Im DM Studio unter „Content Studio“ die Gegenstände für einen neuen Bauplan auswählen und bei Bedarf ein Schmiederezept hinzufügen. Die heruntergeladene JSON-Datei enthält die Formatversion, die gewählten Katalogkennungen, Materialmengen und Goldgebühren.
+
+Zum Import eine lokale Vorlagendatei auswählen, die Vorschau prüfen und einen Namen für die **neue** Kampagne eingeben. Die neue Kampagne erhält eigene Gegenstandsvorlagen und Rezepte. Der Name wird nur lokal gespeichert. Beim erneuten Export einer so angelegten Kampagne wird ihr ursprünglicher Bauplan verwendet.
+
+Die Vorlage dient als wiederverwendbarer Startpunkt. Für die Wiederherstellung eines laufenden Spielstands mit Figuren, Inventaren, Käufen und privaten Entwürfen ist die SQLite-Sicherung im Abschnitt zu Backup und Wiederherstellung vorgesehen.

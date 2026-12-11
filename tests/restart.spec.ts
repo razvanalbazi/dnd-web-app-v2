@@ -58,6 +58,13 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const craft={requestId:crypto.randomUUID(),buyerScope,characterId,offerId:recipeId,expectedPrice:2}
   expect((await post('/api/player/shop/sell',sale)).status()).toBe(204)
   expect((await post('/api/player/shop/craft',craft)).status()).toBe(204)
+  const blueprint={version:1,items:['iron','ingot'],recipes:[{input:'iron',output:'ingot',quantity:2,fee:1}]}
+  const importOrder={source:JSON.stringify(blueprint),name:'Vorlage im Archiv',requestId:crypto.randomUUID()}
+  const imported=await post('/api/dm/blueprints/import',importOrder)
+  expect(imported.ok()).toBe(true)
+  const {id:importId}=await imported.json()
+  const original=await(await request.get(origin+'/api/dm/campaigns/'+importId+'/blueprint')).json()
+  expect(original.recipes).toEqual(blueprint.recipes)
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -72,6 +79,12 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await request.get(origin+'/api/display/events')).status()).toBe(401)
   expect((await post('/api/player/join',{name:'Veraltet',code:unused.code})).status()).toBe(403)
   await post('/api/login',{key:readFileSync(join(restored,'dm-key'),'utf8')})
+  expect(await(await request.get(origin+'/api/dm/campaigns/'+importId+'/blueprint')).json()).toEqual(original)
+  const replay=await post('/api/dm/blueprints/import',importOrder)
+  expect(replay.ok()).toBe(true)
+  expect((await replay.json()).id).toBe(importId)
+  const copies=(await(await request.get(origin+'/api/dm/campaigns')).json()).filter((row:{name:string})=>row.name===importOrder.name)
+  expect(copies).toHaveLength(1)
   const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
