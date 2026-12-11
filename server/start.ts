@@ -9,7 +9,14 @@ import { resolve, join } from 'node:path'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 
 const port = Number(process.env.PORT ?? 43171)
-const host = '127.0.0.1'
+const host = process.env.TABLE_HOST ?? '127.0.0.1'
+const keyFile=process.env.TABLE_TLS_KEY,certFile=process.env.TABLE_TLS_CERT
+if(Boolean(keyFile)!==Boolean(certFile))throw Error('Zertifikat und Schlüssel gemeinsam angeben.')
+const https=keyFile&&certFile?{key:readFileSync(keyFile),cert:readFileSync(certFile)}:undefined
+const octets=host.split('.').map(Number)
+const privateAddress=octets.length===4&&octets.every((n,i)=>Number.isInteger(n)&&n>=0&&n<=255&&String(n)===host.split('.')[i])&&(octets[0]===10||(octets[0]===192&&octets[1]===168)||(octets[0]===172&&octets[1]>=16&&octets[1]<=31))
+if(host!=='127.0.0.1'&&(!https||!privateAddress))throw Error('LAN benötigt eine private IPv4-Adresse und TLS.')
+const scheme=https?'https://':'http://'
 const authority = host + ':' + port
 const dir = resolve(process.env.DATA_DIR ?? '.data')
 mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -21,16 +28,21 @@ const db = new DatabaseSync(join(dir, 'spieltisch.sqlite'))
 const version = db.prepare('PRAGMA user_version').get()?.user_version
 if (version === 0) db.exec('BEGIN; CREATE TABLE sessions (token TEXT PRIMARY KEY, expires INTEGER NOT NULL); PRAGMA user_version=1; COMMIT;')
 else if (version !== 1 && version !== 2 && version !== 3 && version !== 4) throw new Error('Unbekannte Datenbankversion')
-const app = Fastify({ bodyLimit: 4096 })
+const app = Fastify({ bodyLimit: 4096, ...(https?{https}:{}) })
 app.addHook('onRequest', async (req, reply) => {
   if (req.headers.host !== authority) return reply.code(403).send()
-  if (req.method === 'POST' && req.headers.origin !== 'http://' + authority) return reply.code(403).send()
+  if (req.method === 'POST' && req.headers.origin !== scheme + authority) return reply.code(403).send()
   reply.header('Cache-Control','no-store')
   if (/^\/api\/dm(?:\/|$)/.test(req.routeOptions.url ?? '')) {
   if (!db.prepare('SELECT 1 FROM sessions WHERE token=? AND expires>?').get(tokenHash(req.headers.cookie), Date.now())) return reply.code(401).send()
   }
 })
 const tokenHash = (cookie = '') => digest(cookie.match(/(?:^|;\s*)dm=([\w-]+)/)?.[1] ?? '').toString('hex')
+app.addHook('onSend',async (_req,reply,payload)=>{
+  const cookie=reply.getHeader('set-cookie')
+  if(https && typeof cookie==='string'){reply.removeHeader('set-cookie');reply.header('Set-Cookie',cookie+'; Secure')}
+  return payload
+})
 app.post<{Body: {key?: string}}>('/api/login', async (req, reply) => {
   if (typeof req.body?.key !== 'string' || !timingSafeEqual(key, digest(req.body.key))) return reply.code(401).send()
   const token = randomBytes(32).toString('base64url')
@@ -52,4 +64,4 @@ await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))
 app.addHook('onClose', async () => db.close())
 await app.listen({host, port})
-console.log('Spieltisch bereit auf http://'+authority)
+console.log('Spieltisch bereit auf '+scheme+authority)

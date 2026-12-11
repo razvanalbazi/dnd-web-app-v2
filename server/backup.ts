@@ -1,0 +1,29 @@
+import {DatabaseSync,backup} from 'node:sqlite'
+import {mkdirSync,chmodSync,existsSync,openSync,closeSync,linkSync,unlinkSync} from 'node:fs'
+import {resolve,join} from 'node:path'
+import {randomUUID} from 'node:crypto'
+process.umask(0o077)
+const [mode,source,destination]=process.argv.slice(2)
+if(!source||!destination||!['backup','restore'].includes(mode))throw Error('Aufruf: npm run backup -- <Datenordner> <neue Sicherungsdatei> oder npm run restore -- <Sicherungsdatei> <neuer Datenordner>')
+const input=resolve(mode==='backup'?join(source,'spieltisch.sqlite'):source)
+const output=resolve(mode==='backup'?destination:join(destination,'spieltisch.sqlite'))
+if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert bereits.')
+const original=new DatabaseSync(input,{readOnly:true})
+function verify(db:DatabaseSync){
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||db.prepare('PRAGMA user_version').get()?.user_version!==4)throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ for(const table of ['campaigns','characters','members','sessions','scenes','battles','battle_history','battle_requests'])if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))throw Error('Unvollständige Sicherung.')
+ if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Ungültige Datenverweise.')
+}
+try{
+ verify(original)
+ if(mode==='restore')mkdirSync(destination,{mode:0o700})
+ const temp=output+'.'+randomUUID()+'.tmp'
+ closeSync(openSync(temp,'wx',0o600))
+ try{
+  await backup(original,temp)
+  const copy=new DatabaseSync(temp)
+  try{verify(copy);if(mode==='restore')copy.exec("BEGIN; DELETE FROM sessions; DELETE FROM members WHERE session IS NULL AND name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT;")}finally{copy.close()}
+  chmodSync(temp,0o600);linkSync(temp,output)
+ }finally{unlinkSync(temp)}
+ console.log(mode==='backup'?'Sicherung erstellt.':'Wiederherstellung abgeschlossen.')
+}finally{original.close()}

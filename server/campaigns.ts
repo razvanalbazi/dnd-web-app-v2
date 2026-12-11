@@ -26,7 +26,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const id=req.params.campaign
     const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
     if(!campaign)return res.code(404).send()
-    return {...campaign,characters:db.prepare('SELECT id,name,hp FROM characters WHERE campaign=?').all(id),members:db.prepare('SELECT id,name,character FROM members WHERE campaign=? AND session IS NOT NULL').all(id)}
+    return {...campaign,characters:db.prepare('SELECT id,name,hp FROM characters WHERE campaign=?').all(id),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
   })
   app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
     if(!name(req.body?.name))return res.code(400).send()
@@ -62,6 +62,11 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     if(db.prepare('SELECT 1 FROM members WHERE character=? AND id<>?').get(req.body.character,id))return res.code(409).send()
     const result=db.prepare('UPDATE members SET character=? WHERE id=? AND campaign=? AND session IS NOT NULL').run(req.body.character,id,campaign)
     return res.code(result.changes?204:404).send()
+  })
+  app.post<Route>('/api/dm/campaigns/:campaign/members/:id/reinvite',(req,res)=>{
+    const code=secret()
+    const result=db.prepare('UPDATE members SET invite=?,expires=? WHERE campaign=? AND id=? AND session IS NULL').run(hash(code),Date.now()+3600000,req.params.campaign,req.params.id)
+    return result.changes?{code}:res.code(404).send()
   })
   app.post<Route>('/api/dm/campaigns/:campaign/members/:id/revoke',(req,res)=>{
     const result=db.prepare('DELETE FROM members WHERE campaign=? AND id=?').run(req.params.campaign,req.params.id)

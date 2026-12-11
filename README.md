@@ -1,6 +1,6 @@
 # D&D Web-App 2.0
 
-Lokaler Spieltisch für physische Würfel und Miniaturen. Das DM Studio, der Player Companion und das Battlefield Display teilen einen Fastify-Server. Der erste Lieferabschnitt ermöglicht eine geschützte DM-Sitzung. Im Content Studio lassen sich Kampagnen und Charaktere erstellen und bearbeiten. Ein Einladungslink gilt einmalig für eine Stunde. Nach dem Beitritt aktualisiert der DM die Teilnehmerliste und weist eine Figur zu. Im Player Companion lädt „Charakter aktualisieren“ die eigenen Werte. Die Spielersitzung gilt einen Tag und kann vom DM widerrufen werden. Die weiteren Spielfunktionen stehen in docs/ROADMAP.md.
+Lokaler Spieltisch für physische Würfel und Miniaturen. Das DM Studio, der Player Companion und das Battlefield Display teilen einen Fastify-Server. Das DM Studio ist durch eine persönliche Sitzung geschützt. Im Content Studio lassen sich Kampagnen und Charaktere erstellen und bearbeiten. Ein Einladungslink gilt einmalig für eine Stunde. Nach dem Beitritt aktualisiert der DM die Teilnehmerliste und weist eine Figur zu. Im Player Companion lädt „Charakter aktualisieren“ die eigenen Werte. Die Spielersitzung gilt einen Tag und kann vom DM widerrufen werden. Die implementierten Abschnitte und offenen Geräteprüfungen stehen in docs/ROADMAP.md.
 
 ## Auf dem Mac starten
 
@@ -12,6 +12,16 @@ Beim ersten Start erzeugt der Server in `.data/` seine SQLite-Datenbank und eine
 
 - `npm run typecheck` prüft Server, Frontend und Tests.
 - `npm run build` erzeugt das Frontend unter dist/.
-- `npm test` startet einen separaten Server auf Port 43172 mit eigener temporärer Datenbank. Playwright verwendet installiertes Google Chrome und prüft alle Rollen, Anmeldung, Neuladen und Abmeldung.
+- `npm test` startet einen separaten Server auf Port 43172 mit eigener temporärer Datenbank. Playwright verwendet installiertes Google Chrome. Weitere isolierte Testserver prüfen Neustart und Restore auf Port 43173 sowie TLS auf Port 43175. Die TLS-Prüfung nutzt OpenSSL und ein kurzlebiges Testzertifikat.
 
 Mit PORT und DATA_DIR lassen sich Port und Datenverzeichnis für eine separate lokale Instanz ändern.
+
+## Sicherung und Wiederherstellung
+
+Bei laufendem Server erstellt `npm run backup -- .data ~/spieltisch-sicherung.sqlite` einen konsistenten SQLite-Snapshot. `npm run restore -- ~/spieltisch-sicherung.sqlite ~/spieltisch-wiederhergestellt` prüft ihn und stellt ihn in einem neuen Verzeichnis her. Beide Ziele müssen neu sein. Anschließend startet `DATA_DIR=~/spieltisch-wiederhergestellt PORT=43174 npm start` eine separate Instanz. Beim ersten Start entsteht dort ein neuer DM-Schlüssel. DM-Sitzungen müssen sich erneut anmelden. Alle alten Sitzungsschlüssel und Einladungen verfallen. Charakterzuordnungen bleiben erhalten. Im DM Studio für wiederhergestellte Teilnehmer einen neuen Zugang erstellen und den Beamer erneut verbinden. Die Sicherung enthält private Kampagnen- und Zugangsdaten und gehört in einen geschützten Ordner.
+
+## Spielabend im privaten WLAN
+
+Für ein separates Gerät braucht der Mac eine private IPv4-Adresse und ein auf allen Geräten bereits vertrauenswürdiges TLS-Zertifikat mit dieser Adresse im Subject Alternative Name. Zum Beispiel startet `TABLE_HOST=192.168.1.20 TABLE_TLS_CERT=/pfad/zertifikat.pem TABLE_TLS_KEY=/pfad/schluessel.pem npm start` den Tisch unter `https://192.168.1.20:43171`. IP und Pfade durch die eigenen Werte ersetzen. Der Server setzt im TLS-Betrieb sichere Sitzungscookies. Ohne diese Optionen startet die Vorschau ausschließlich auf dem Mac.
+
+Im DM Studio eine Kampagne öffnen, Charaktere anlegen und jedem Spieler einen eigenen Einladungslink geben. Unter Projektion den Beamerlink öffnen, Vollbild wählen und die Rasterweite anhand eines Lineals am Tisch einstellen. Titel zuerst als privaten Entwurf speichern und erst dann freigeben. Unter Begegnung zwei Helden wählen, physische Initiative eintragen und den Gegner anlegen. Angriff, Schaden und Zugwechsel werden einzeln bestätigt. Die Charakterwerte der Spieler aktualisieren sich während des Spielabends automatisch.

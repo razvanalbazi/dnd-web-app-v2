@@ -1,12 +1,13 @@
 import {test,expect} from '@playwright/test'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
+import {DatabaseSync} from 'node:sqlite'
 import {once} from 'node:events'
 import {mkdtempSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
  const dir=mkdtempSync(join(tmpdir(),'spieltisch-restart-')),origin='http://127.0.0.1:43173'
- const start=()=>spawn(process.execPath,['server/start.ts'],{env:{...process.env,DATA_DIR:dir,BUILD_DIR:'.test-dist',PORT:'43173'},stdio:['ignore','pipe','inherit']})
+ const start=(dataDir=dir)=>spawn(process.execPath,['server/start.ts'],{env:{...process.env,DATA_DIR:dataDir,BUILD_DIR:'.test-dist',PORT:'43173'},stdio:['ignore','pipe','inherit']})
  let child=start()
  async function ready(){await expect.poll(async()=>{try{return(await request.get(origin)).status()}catch{return 0}}).toBe(200)}
  async function stop(){if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill();await ended}}
@@ -16,7 +17,31 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const {id}=await(await request.post(origin+'/api/dm/campaigns',{headers:{origin},data:{name:'Archiv'}})).json()
   const url=origin+'/api/dm/campaigns/'+id
   expect((await request.post(url+'/characters',{headers:{origin},data:{name:'Enna',hp:12}})).status()).toBe(204)
+  const post=(path:string,data:object)=>request.post(origin+path,{headers:{origin},data})
+  const prefix='/api/dm/campaigns/'+id
+  const first=await(await post(prefix+'/invite',{})).json()
+  await post('/api/player/join',{name:'Testgast',code:first.code})
+  const detail=await(await request.get(url)).json()
+  await post(prefix+'/members/'+detail.members[0].id,{character:detail.characters[0].id})
+  const unused=await(await post(prefix+'/invite',{})).json()
+  const screen=await(await post(prefix+'/projection',{action:'invite'})).json()
+  await post('/api/display/join',screen)
+  const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
+  execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
+  execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
+  expect(()=>execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored],{stdio:'pipe'})).toThrow()
+  const recovered=new DatabaseSync(join(restored,'spieltisch.sqlite'),{readOnly:true})
+  try{expect(recovered.prepare('SELECT name,hp FROM characters').get()).toMatchObject({name:'Enna',hp:12});expect(recovered.prepare('SELECT count(*) AS n FROM sessions').get()?.n).toBe(0)}finally{recovered.close()}
   await stop();child=start();await ready()
   expect(await(await request.get(url)).json()).toMatchObject({name:'Archiv',characters:[{name:'Enna',hp:12}]})
+  await stop();child=start(restored);await ready()
+  expect((await request.get(url)).status()).toBe(401)
+  expect((await request.get(origin+'/api/player')).status()).toBe(401)
+  expect((await request.get(origin+'/api/display/events')).status()).toBe(401)
+  expect((await post('/api/player/join',{name:'Veraltet',code:unused.code})).status()).toBe(403)
+  await post('/api/login',{key:readFileSync(join(restored,'dm-key'),'utf8')})
+  const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()
+  expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12})
  }finally{await stop()}
 })
