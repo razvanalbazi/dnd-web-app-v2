@@ -1,3 +1,4 @@
+import {Npcs} from './npcs.js'
 import {ClassProfiles} from './class-profiles.js'
 import {ContentStudio} from './blueprints.js'
 import {MerchantShop} from './shop.js'
@@ -76,6 +77,7 @@ export function Campaigns(){
   {id:'dm-party',label:'Charaktere',symbol:'♧'},
   {id:'dm-inventory',label:'Gegenstände',symbol:'▧'},
   {id:'dm-shop',label:'Händler',symbol:'◇'},
+  {id:'dm-npcs',label:'NSC-Verzeichnis',symbol:'♧'},
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
   {id:'dm-library',label:'Kampagnen',symbol:'▤'},
@@ -116,6 +118,7 @@ export function Campaigns(){
      <ClassProfiles key={active.id} base={url} heroes={active.characters} refresh={()=>refresh(active.id)}/>
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>
+    <Npcs id={active.id}/>
     <HandoutEditor id={active.id}/>
     <Inventory id={active.id} characters={active.characters}/>
     <MerchantShop id={active.id}/>

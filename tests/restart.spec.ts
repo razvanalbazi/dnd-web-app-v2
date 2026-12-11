@@ -21,6 +21,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const prefix='/api/dm/campaigns/'+id
   const profileOrder={name:'Wegkundige',specialization:'Passwacht',requestId:crypto.randomUUID()}
   const {id:profileId}=await(await post(prefix+'/class-profiles',profileOrder)).json()
+  const npcOrder={requestId:crypto.randomUUID(),name:'Ira',role:'Lotsin',note:'Synthetischer Archivvermerk'}
+  const npcReceipt=await(await post(prefix+'/npcs',npcOrder)).json()
+  expect(npcReceipt.revision).toBe(1)
   const first=await(await post(prefix+'/invite',{})).json()
   await post('/api/player/join',{name:'Testgast',code:first.code})
   const detail=await(await request.get(url)).json()
@@ -111,6 +114,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect(copies).toHaveLength(1)
   expect(await(await post(prefix+'/class-profiles',profileOrder)).json()).toEqual({id:profileId})
   expect((await post(classRoute,assignment)).status()).toBe(204)
+  expect(await(await post(prefix+'/npcs',npcOrder)).json()).toEqual(npcReceipt)
+  const restoredDirectory=await(await request.get(url+'/npcs')).json()
+  expect(restoredDirectory.npcs).toEqual([{id:npcReceipt.id,name:'Ira',role:'Lotsin',note:npcOrder.note,revision:1}])
   const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,classProfile:{name:'Wegkundige',specialization:'Passwacht'},inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
