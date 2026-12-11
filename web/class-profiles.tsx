@@ -11,6 +11,14 @@ export function ClassFeatureList({features}:{features:ClassFeatureStatus[]}){
 
 const scopes=[{id:'class',label:'Klassenmerkmal'},{id:'specialization',label:'Spezialisierungsmerkmal'}] as const
 type Template={id:string,name:string,specialization:string}
+type RuleTemplate=Template & {features:Partial<Record<ClassFeatureStatus['scope'],Pick<ClassFeatureStatus,'name'|'level'|'armor'>>>}
+function templateLabel(template:RuleTemplate){
+ const rules=scopes.flatMap(({id,label})=>{
+  const feature=template.features[id]
+  return feature?[label+' '+feature.name+' ab Stufe '+feature.level+' (RK +'+feature.armor+')']:[]
+ })
+ return [template.name,template.specialization,...rules].filter(Boolean).join(' · ')
+}
 type Hero={id:string,name:string,classProfile:Template|null,classFeatures:ClassFeatureStatus[]}
 
 function useSubmission(){
@@ -31,7 +39,7 @@ function useSubmission(){
  }
  return {submit,busy,message}
 }
-function Assignment({hero,templates,base,refresh}:{hero:Hero,templates:Template[],base:string,refresh:()=>Promise<void>}){
+function Assignment({hero,templates,base,refresh}:{hero:Hero,templates:RuleTemplate[],base:string,refresh:()=>Promise<void>}){
  const action=useSubmission()
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
@@ -40,11 +48,11 @@ function Assignment({hero,templates,base,refresh}:{hero:Hero,templates:Template[
  }
  return <form className="dm-editor" onSubmit={save}><label>Klassenvorlage für {hero.name}
   <select key={hero.classProfile?.id??''} name="profile" defaultValue={hero.classProfile?.id??''}>
-   <option value="">Keine Vorlage</option>{templates.map(p=><option key={p.id} value={p.id}>{[p.name,p.specialization].filter(Boolean).join(' · ')}</option>)}
+   <option value="">Keine Vorlage</option>{templates.map(p=><option key={p.id} value={p.id}>{templateLabel(p)}</option>)}
   </select></label><button disabled={action.busy}>Klassenprofil speichern</button><span role="status">{action.message}</span>{hero.classFeatures.length>0&&<ClassFeatureList features={hero.classFeatures}/>}</form>
 }
 export function ClassProfiles({base,heroes,refresh}:{base:string,heroes:Hero[],refresh:()=>Promise<void>}){
- const [templates,setTemplates]=useState<Template[]>(),[error,setError]=useState('')
+ const [templates,setTemplates]=useState<RuleTemplate[]>(),[error,setError]=useState('')
  const action=useSubmission()
  async function load(signal?:AbortSignal){
   const r=await fetch(base+'/class-profiles',{signal})

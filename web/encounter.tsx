@@ -197,11 +197,11 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
                   title={fighter.hp+' LP · Begegnungsbeginn: '+fighter.startingHp+' LP'}/>}
               </span>
             </button>
-            {(!!fighter.equipmentAttack||!!fighter.equipmentArmor||!!fighter.classArmor)&&<small>Waffenbonus +{fighter.equipmentAttack??0} · RK gesamt {effectiveArmor(fighter)}</small>}
+            {fighter.hero&&<small>RK gesamt {effectiveArmor(fighter)}{!!fighter.equipmentAttack&&' · Waffenbonus +'+fighter.equipmentAttack}</small>}
             {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.map(label=>{
               const delta=fighter.conditionArmor?.find(effect=>effect.name===label)?.delta
               return delta?label+' (RK '+(delta>0?'+':'')+delta+')':label
-            }).join(' · ')}{fighter.conditionArmor?.length?' · RK gesamt '+effectiveArmor(fighter):''}</p>}
+            }).join(' · ')}{!fighter.hero&&fighter.conditionArmor?.length?' · RK gesamt '+effectiveArmor(fighter):''}</p>}
           </li>
         })}</ul>
       </section>

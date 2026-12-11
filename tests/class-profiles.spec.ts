@@ -56,8 +56,16 @@ test('Klassenvorlagen bleiben kampagnenbezogen und ergänzen den freien Klassenn
     expect(repeated.ok()).toBe(true)
     expect(await repeated.json()).toEqual({id:profileId})
     expect((await post(path,{...ticket,specialization:'Südhimmel'})).status()).toBe(409)
-    expect(profiles.profiles).toEqual([{id:profileId,name:selected,specialization}])
+    expect(profiles.profiles).toEqual([{id:profileId,name:selected,specialization,features:ticket.features}])
+    await page.getByLabel('Klassenname',{exact:true}).fill(selected)
+    await page.getByLabel('Spezialisierung',{exact:true}).fill(specialization)
+    await page.getByLabel('Klassenmerkmal · Name',{exact:true}).fill('Wolkenmantel')
+    await page.getByLabel('Klassenmerkmal · ab Stufe',{exact:true}).fill('4')
+    await page.getByLabel('Klassenmerkmal · RK-Bonus',{exact:true}).fill('4')
+    await page.getByRole('button',{name:'Klassenvorlage anlegen'}).click()
     const control=page.getByRole('combobox',{name:'Klassenvorlage für Malea',exact:true})
+    await expect(control.getByRole('option',{name:/Wolkenleser.*Wolkenmantel ab Stufe 3 \(RK \+2\)/})).toHaveCount(1)
+    await expect(control.getByRole('option',{name:/Wolkenleser.*Wolkenmantel ab Stufe 4 \(RK \+4\)/})).toHaveCount(1)
     await control.selectOption(profileId)
     const target=own+'/characters/'+actor+'/class-profile'
     const assignment=page.waitForResponse(r=>new URL(r.url()).pathname===target&&r.request().method()==='POST')
@@ -88,6 +96,15 @@ test('Klassenvorlagen bleiben kampagnenbezogen und ergänzen den freien Klassenn
       heroes:[actor],initiatives:[2,18],enemies:[{name:'Trainingswache',hp:10,armor:10,initiative:18}]})
     expect(started.ok()).toBe(true)
     const before=(await started.json()).battle
+    const readBattle=async(path=battlePath)=>(await(await page.request.get(origin+path)).json()).battle
+    const foreignBattle=foreign+'/battle'
+    const foreignStart=await post(foreignBattle,{action:'start',requestId:randomUUID(),revision:0,
+      heroes:[stranger],initiatives:[2,18],enemies:[{name:'Andere Wache',hp:10,armor:10,initiative:18}]})
+    expect(foreignStart.ok()).toBe(true)
+    const foreignBefore=(await foreignStart.json()).battle
+    await expect(page.getByText('RK gesamt 13',{exact:true})).toBeVisible()
+    expect((await post(levelPath,{name:'Malea',hp:9,level:2})).status()).toBe(409)
+    expect((await readBattle()).revision).toBe(before.revision)
     expect(before.fighters.find((f:{id:string})=>f.id===actor).classArmor).toBe(3)
     const attack={action:'attack',target:actor,roll:12,modifier:0,requestId:randomUUID(),revision:before.revision}
     const missed=(await(await post(battlePath,attack)).json()).battle
@@ -104,10 +121,24 @@ test('Klassenvorlagen bleiben kampagnenbezogen und ergänzen den freien Klassenn
     }
     expect((await post(own+'/characters/'+stranger+'/class-profile',{requestId:randomUUID(),profileId})).status()).toBe(404)
     expect((await post(foreign+'/characters/'+stranger+'/class-profile',{requestId:randomUUID(),profileId})).status()).toBe(404)
-    expect((await post(target,{requestId:randomUUID(),profileId:null})).status()).toBe(204)
+    const removal={requestId:randomUUID(),profileId:null}
+    expect((await post(target,removal)).status()).toBe(204)
+    expect((await post(target,removal)).status()).toBe(204)
     expect((await post(target,attachment)).status()).toBe(204)
-    const hit=(await(await post(battlePath,{...attack,requestId:randomUUID(),revision:missed.revision})).json()).battle
+    expect((await post(target,{requestId:randomUUID(),profileId:null})).status()).toBe(204)
+    const revised=await readBattle()
+    expect(revised.revision).toBe(missed.revision+1)
+    expect(await readBattle(foreignBattle)).toEqual(foreignBefore)
+    await expect(page.getByText('RK gesamt 10',{exact:true})).toBeVisible()
+    const stale={...attack,requestId:randomUUID(),revision:missed.revision}
+    expect((await post(battlePath,stale)).status()).toBe(409)
+    const hit=(await(await post(battlePath,{...stale,revision:revised.revision})).json()).battle
     expect(hit.playerAttack.hit).toBe(true)
+    expect((await post(target,{requestId:randomUUID(),profileId})).status()).toBe(204)
+    const withProfile=await readBattle()
+    expect(withProfile.revision).toBe(hit.revision+1)
+    expect(withProfile.playerAttack).toEqual(hit.playerAttack)
+    expect((await post(target,{requestId:randomUUID(),profileId:null})).status()).toBe(204)
     await expect(player.getByText('Freier Pfad · Stufe 5')).toBeVisible()
     await expect(player.getByText(/Rüstungsklasse 10/)).toBeVisible()
     await expect(player.getByText(new RegExp(specialization))).toHaveCount(0)

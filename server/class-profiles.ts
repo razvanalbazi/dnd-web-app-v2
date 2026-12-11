@@ -88,7 +88,8 @@ export function classProfiles(app:FastifyInstance,db:DatabaseSync){
   app.get<{Params:Params}>(base+'/class-profiles',(req,res)=>{
     const {campaign}=req.params
     if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
-    return {profiles:db.prepare('SELECT id,name,specialization FROM class_profiles WHERE campaign=? ORDER BY name,specialization,id').all(campaign)}
+    const profiles=db.prepare('SELECT id,name,specialization,features FROM class_profiles WHERE campaign=? ORDER BY name,specialization,id').all(campaign)
+    return {profiles:profiles.map(({features,...profile})=>({...profile,features:JSON.parse(String(features)) as Features}))}
   })
   app.post<{Params:Params,Body:Create}>(base+'/class-profiles',(req,res)=>{
     const b=req.body,{campaign}=req.params
@@ -114,8 +115,16 @@ export function classProfiles(app:FastifyInstance,db:DatabaseSync){
       if(prior)return prior.character===character&&prior.profile===b.profileId?204:409
       if(!db.prepare('SELECT 1 FROM characters WHERE campaign=? AND id=?').get(campaign,character)||
         (b.profileId&&!db.prepare('SELECT 1 FROM class_profiles WHERE campaign=? AND id=?').get(campaign,b.profileId)))return 404
+      const fighter={id:character,hero:true}
+      const previousArmor=classArmorFor(db,fighter).classArmor
       db.prepare(`INSERT INTO class_assignments(campaign,character,profile) VALUES(?,?,?)
         ON CONFLICT(campaign,character) DO UPDATE SET profile=excluded.profile`).run(campaign,character,b.profileId)
+      if(classArmorFor(db,fighter).classArmor!==previousArmor){
+        // Invalidate stale attack inputs while keeping any already resolved hit.
+        db.prepare(`UPDATE battles SET state=json_set(state,'$.revision',json_extract(state,'$.revision')+1)
+          WHERE campaign=? AND EXISTS(SELECT 1 FROM json_each(battles.state,'$.fighters') AS f
+          WHERE json_extract(f.value,'$.id')=? AND json_extract(f.value,'$.hero')=1)`).run(campaign,character)
+      }
       db.prepare('INSERT INTO class_assignment_requests(campaign,character,request,profile) VALUES(?,?,?,?)')
         .run(campaign,character,b.requestId,b.profileId)
       return 204
