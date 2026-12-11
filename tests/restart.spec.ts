@@ -19,10 +19,15 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await request.post(url+'/characters',{headers:{origin},data:{name:'Enna',hp:12}})).status()).toBe(204)
   const post=(path:string,data:object)=>request.post(origin+path,{headers:{origin},data})
   const prefix='/api/dm/campaigns/'+id
+  const profileOrder={name:'Wegkundige',specialization:'Passwacht',requestId:crypto.randomUUID()}
+  const {id:profileId}=await(await post(prefix+'/class-profiles',profileOrder)).json()
   const first=await(await post(prefix+'/invite',{})).json()
   await post('/api/player/join',{name:'Testgast',code:first.code})
   const detail=await(await request.get(url)).json()
   await post(prefix+'/members/'+detail.members[0].id,{character:detail.characters[0].id})
+  const classRoute=prefix+'/characters/'+detail.characters[0].id+'/class-profile'
+  const assignment={profileId,requestId:crypto.randomUUID()}
+  expect((await post(classRoute,assignment)).status()).toBe(204)
   const unused=await(await post(prefix+'/invite',{})).json()
   const screen=await(await post(prefix+'/projection',{action:'invite'})).json()
   await post('/api/display/join',screen)
@@ -95,9 +100,11 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await replay.json()).id).toBe(importId)
   const copies=(await(await request.get(origin+'/api/dm/campaigns')).json()).filter((row:{name:string})=>row.name===importOrder.name)
   expect(copies).toHaveLength(1)
+  expect(await(await post(prefix+'/class-profiles',profileOrder)).json()).toEqual({id:profileId})
+  expect((await post(classRoute,assignment)).status()).toBe(204)
   const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
-  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,classProfile:{name:'Wegkundige',specialization:'Passwacht'},inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({handout})
   expect((await(await request.get(url+'/projection')).json()).layers).toMatchObject({asset,liveAsset:asset,mask:0})

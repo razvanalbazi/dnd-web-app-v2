@@ -31,7 +31,7 @@ V0.1-Abnahme: Der DM kann mit zwei selbst erstellten Charakteren und einem Gegne
 
 | Bereich | Geprüfter Grundumfang | Offenes Produktziel |
 | --- | --- | --- |
-| Charakterbogen | Freie Klasse, Stufe, sechs Attribute, Fähigkeiten mit Einsätzen und Rast, siehe `tests/sheet.spec.ts` | Klassen- und Spezialisierungsvorlagen, Zauber und gemeinsam genutzte Ressourcen |
+| Charakterbogen | Freie Klasse, Stufe, sechs Attribute, Fähigkeiten mit Einsätzen und Rast sowie eigene kampagnenbezogene Klassenvorlagen mit optionaler Spezialisierung und Figurenzuweisung, siehe `tests/sheet.spec.ts` und `tests/class-profiles.spec.ts` | Regelwirksame Klassenmerkmale, Zauber und gemeinsam genutzte Ressourcen |
 | Kampf | Physische Würfe, Initiative, Angriffsbonus, private Zustandsmarker, protokollierte DM-Korrekturen, siehe `tests/battle.spec.ts` und `tests/party-turn.spec.ts` | Regelwirksame Zustände, Bossphasen und individuell zuweisbare Porträts |
 | Inventar | Besitz, ausgerüstete Kopie, Gruppenbeute und Gold, siehe `tests/treasury.spec.ts` | Slots, Voraussetzungen, Waffen- und Rüstungswerte mit Auswirkungen auf den Bogen, Item-Artwork |
 | Projektion | PNG-Import, freigegebene Felder, getrennte Szene und Karte sowie Text-Handouts, siehe `tests/map-import.spec.ts` und `tests/display-handout.spec.ts` | Zoom und Drehung sowie praktische Prüfung von Rastermaß und WLAN auf den Zielgeräten |

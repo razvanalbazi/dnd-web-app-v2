@@ -1,0 +1,80 @@
+import {randomUUID} from 'node:crypto'
+import type {DatabaseSync} from 'node:sqlite'
+import type {FastifyInstance} from 'fastify'
+
+function migrate(db:DatabaseSync){
+  if(db.prepare('PRAGMA user_version').get()?.user_version!==16)return
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    if(db.prepare('PRAGMA user_version').get()?.user_version===16)db.exec(`
+      CREATE TABLE class_profiles (
+        id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id),request TEXT NOT NULL,
+        name TEXT NOT NULL,specialization TEXT NOT NULL,UNIQUE(campaign,request),UNIQUE(campaign,id)
+      );
+      CREATE TABLE class_assignments (
+        campaign TEXT NOT NULL,character TEXT NOT NULL,profile TEXT,
+        PRIMARY KEY(campaign,character),
+        FOREIGN KEY(campaign,character) REFERENCES characters(campaign,id),
+        FOREIGN KEY(campaign,profile) REFERENCES class_profiles(campaign,id)
+      );
+      CREATE TABLE class_assignment_requests (
+        campaign TEXT NOT NULL,character TEXT NOT NULL,request TEXT NOT NULL,profile TEXT,
+        PRIMARY KEY(campaign,request),
+        FOREIGN KEY(campaign,character) REFERENCES characters(campaign,id),
+        FOREIGN KEY(campaign,profile) REFERENCES class_profiles(campaign,id)
+      );
+      PRAGMA user_version=17;`)
+    db.exec('COMMIT')
+  }catch(e){db.exec('ROLLBACK');throw e}
+}
+export function profileFor(db:DatabaseSync,campaign:string,character:string){
+  return db.prepare(`SELECT p.id,p.name,p.specialization FROM class_assignments a JOIN class_profiles p
+    ON p.id=a.profile AND p.campaign=a.campaign WHERE a.character=? AND a.campaign=?`).get(character,campaign)
+}
+function atomic<T>(db:DatabaseSync,work:()=>T):T{
+  db.exec('BEGIN IMMEDIATE')
+  try{const result=work();db.exec('COMMIT');return result}catch(e){db.exec('ROLLBACK');throw e}
+}
+const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(v)
+const label=(v:unknown):v is string=>typeof v==='string'&&v.length<=80&&!/[\p{Cc}\p{Cf}]/u.test(v)
+type Params={campaign:string,character:string}
+type Create={name:string,specialization:string,requestId:string}
+type Assign={profileId:string|null,requestId:string}
+export function classProfiles(app:FastifyInstance,db:DatabaseSync){
+  migrate(db)
+  const base='/api/dm/campaigns/:campaign'
+  app.get<{Params:Params}>(base+'/class-profiles',(req,res)=>{
+    const {campaign}=req.params
+    if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
+    return {profiles:db.prepare('SELECT id,name,specialization FROM class_profiles WHERE campaign=? ORDER BY name,specialization,id').all(campaign)}
+  })
+  app.post<{Params:Params,Body:Create}>(base+'/class-profiles',(req,res)=>{
+    const b=req.body,{campaign}=req.params
+    if(!uuid(b?.requestId)||!label(b.name)||!b.name.trim()||!label(b.specialization)||Object.keys(b).length!==3)return res.code(400).send()
+    const name=b.name.trim(),specialization=b.specialization.trim()
+    const prior=atomic(db,()=>{
+      db.prepare(`INSERT INTO class_profiles(id,campaign,request,name,specialization)
+        SELECT ?,id,?,?,? FROM campaigns WHERE id=? ON CONFLICT(campaign,request) DO NOTHING`)
+        .run(randomUUID(),b.requestId,name,specialization,campaign)
+      return db.prepare('SELECT id,name,specialization FROM class_profiles WHERE campaign=? AND request=?').get(campaign,b.requestId)
+    })
+    if(!prior)return res.code(404).send()
+    return prior.name===name&&prior.specialization===specialization?{id:prior.id}:res.code(409).send()
+  })
+  app.post<{Params:Params,Body:Assign}>(base+'/characters/:character/class-profile',(req,res)=>{
+    const b=req.body,{campaign,character}=req.params
+    if(!uuid(b?.requestId)||(b.profileId!==null&&!uuid(b.profileId))||Object.keys(b).length!==2)return res.code(400).send()
+    const status=atomic(db,()=>{
+      const prior=db.prepare('SELECT character,profile FROM class_assignment_requests WHERE campaign=? AND request=?').get(campaign,b.requestId)
+      if(prior)return prior.character===character&&prior.profile===b.profileId?204:409
+      if(!db.prepare('SELECT 1 FROM characters WHERE campaign=? AND id=?').get(campaign,character)||
+        (b.profileId&&!db.prepare('SELECT 1 FROM class_profiles WHERE campaign=? AND id=?').get(campaign,b.profileId)))return 404
+      db.prepare(`INSERT INTO class_assignments(campaign,character,profile) VALUES(?,?,?)
+        ON CONFLICT(campaign,character) DO UPDATE SET profile=excluded.profile`).run(campaign,character,b.profileId)
+      db.prepare('INSERT INTO class_assignment_requests(campaign,character,request,profile) VALUES(?,?,?,?)')
+        .run(campaign,character,b.requestId,b.profileId)
+      return 204
+    })
+    return res.code(status).send()
+  })
+}

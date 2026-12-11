@@ -1,3 +1,4 @@
+import {ClassProfiles} from './class-profiles.js'
 import {ContentStudio} from './blueprints.js'
 import {MerchantShop} from './shop.js'
 import {HandoutEditor} from './handouts.js'
@@ -10,7 +11,7 @@ import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Profile = {archetype:string,level:number}
-type Hero=Named & Profile & {hp:number,details:Details}
+type Hero=Named & Profile & {hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
 type Campaign=Named & {characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
@@ -112,6 +113,7 @@ export function Campaigns(){
        save={async(name,hp,profile)=>{await api(url+'/characters/'+h.id,{name,hp,...profile});await refresh(active.id)}}/>
       <SheetEditor name={h.name} details={h.details} url={url+'/characters/'+h.id+'/sheet'} reload={()=>refresh(active.id)}/>
      </div>)}</div>
+     <ClassProfiles key={active.id} base={url} heroes={active.characters} refresh={()=>refresh(active.id)}/>
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>
     <HandoutEditor id={active.id}/>

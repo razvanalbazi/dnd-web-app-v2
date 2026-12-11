@@ -5,7 +5,7 @@ import { PlayerTurn } from './player-turn.js'
 import { attributes, type Details } from '../shared/sheet.js'
 
 type Item = {id:string,name:string,description:string,quantity:number,equipped:boolean}
-type Sheet = { characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Sheet = { classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -66,7 +66,7 @@ export function Player() {
       <div className="campaign-line">{sheet.campaign}</div>
       {sheet.hero?<><section id="figur" tabIndex={-1} className="hero-card">
         <img className="portrait" src="/art/wanderer.webp" alt="Illustration einer vermummten reisenden Person"/>
-        <div className="hero-identity"><h2>{sheet.hero}</h2><p>{sheet.archetype ? sheet.archetype+' · ' : ''}Stufe {sheet.level}</p></div>
+        <div className="hero-identity"><h2>{sheet.hero}</h2><p>{sheet.archetype ? sheet.archetype+' · ' : ''}Stufe {sheet.level}</p>{sheet.classProfile&&<p>{[sheet.classProfile.name,sheet.classProfile.specialization].filter(Boolean).join(' · ')}</p>}</div>
         <div className="vital"><span aria-hidden="true">♥</span> <strong>{sheet.hp}</strong> Lebenspunkte</div>
       </section>
       <PublishedHandout handout={sheet.handout}/>
