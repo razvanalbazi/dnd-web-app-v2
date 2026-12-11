@@ -29,6 +29,14 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const {id:itemId}=await(await post(prefix+'/items',{requestId:crypto.randomUUID(),name:'Messinglaterne',description:'Eine kleine Reiselaterne.'})).json()
   const grant={requestId:crypto.randomUUID(),itemId,characterId:detail.characters[0].id,quantity:2}
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
+  const characterId=grant.characterId
+  const treasury=(data:object)=>post(prefix+'/treasury',data)
+  const goldPayment={requestId:crypto.randomUUID(),action:'gold-give',characterId,quantity:3}
+  for(const operation of [
+   {requestId:crypto.randomUUID(),action:'gold-add',quantity:8},goldPayment,
+   {requestId:crypto.randomUUID(),action:'loot-add',itemId,quantity:4},
+   {requestId:crypto.randomUUID(),action:'equip',itemId,characterId,equipped:true}
+  ])expect((await treasury(operation)).status()).toBe(204)
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -47,6 +55,8 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:2}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
-  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({inventory:[{name:'Messinglaterne',quantity:2}]})
+  expect((await treasury(goldPayment)).status()).toBe(204)
+  expect(await(await request.get(url+'/treasury')).json()).toMatchObject({gold:5,loot:[{id:itemId,quantity:4}]})
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({gold:3,inventory:[{name:'Messinglaterne',quantity:2,equipped:true}]})
  }finally{await stop()}
 })

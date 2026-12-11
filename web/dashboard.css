@@ -278,3 +278,15 @@
 .inventory-form > button { align-self:flex-start; margin-top:auto; }
 .inventory-description,.inventory-form [role=status] { font-size:.83rem; overflow-wrap:anywhere; }
 .inventory-recipient { display:grid; gap:.65rem; grid-template-columns:minmax(0,1fr) 5.5rem; }
+
+.inventory-treasury { display:grid; gap:1rem; padding-top:1.1rem; border-top:1px solid var(--edge); }
+.party-holdings { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1.3rem; }
+.party-holdings > strong { color:var(--gold); }
+.party-loot { display:flex; gap:.5rem; flex-wrap:wrap; margin:0; padding:0; list-style:none; }
+.party-loot li { padding:.3rem .65rem; border:1px solid var(--edge); border-radius:.4rem; }
+.inventory-equipment { display:grid; align-content:start; gap:.65rem; border-top:1px solid var(--edge); padding-top:.85rem; }
+.inventory-equipment h4 { margin:0; font:500 1.13rem/1.4 Georgia, serif; }
+.inventory-stacks { list-style:none; padding:0; margin:0; }
+.inventory-stacks li { display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.6rem 0; border-top:1px solid var(--edge); }
+.inventory-stacks small { display:block; color:var(--subtle); }
+.carried-gold,.carried-items small { color:var(--gold); }

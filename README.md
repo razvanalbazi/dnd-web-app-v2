@@ -38,4 +38,4 @@ Die Spielleitung wählt ein bis zwölf verschiedene eigene Figuren und ein bis z
 
 ## Gegenstände und Inventar
 
-Im DM Studio eine Kampagne öffnen und zu „Gegenstände“ wechseln. Eine eigene Vorlage mit Namen und Beschreibung anlegen, Figur und Menge wählen und die Vergabe bestätigen. Weitere Vergaben derselben Vorlage erhöhen den Bestand. Im Player Companion zeigt „Inventar“ die eigenen Gegenstände, Mengen und aufklappbaren Beschreibungen. Sicherung und Wiederherstellung enthalten auch die Vergaben.
+Im DM Studio eine Kampagne öffnen und zu „Gegenstände“ wechseln. Eine eigene Vorlage mit Namen und Beschreibung anlegen, Figur und Menge wählen und die Vergabe bestätigen. Weitere Vergaben derselben Vorlage erhöhen den Bestand. Im Player Companion zeigt „Inventar“ die eigenen Gegenstände, Mengen und aufklappbaren Beschreibungen. Der DM kann Gegenstände als ausgerüstet markieren oder ablegen. In der Gruppenbeute erfasst er Gegenstände und Gold und verteilt sie aus dem vorhandenen Bestand an einzelne Figuren. Im Player Companion erscheinen das eigene Gold und die ausgerüsteten Gegenstände. Das Backup enthält Bestände, Ausrüstung und Buchungen.
