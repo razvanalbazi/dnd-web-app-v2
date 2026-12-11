@@ -1,0 +1,76 @@
+import { useEffect, useState, type FormEvent } from 'react'
+import { attributes, type Details } from '../shared/sheet.js'
+
+type Sheet = { player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
+
+const sections = new Set(['figur','werte','faehigkeiten'])
+function invitation() {
+  const fragment=location.hash.slice(1)
+  return sections.has(fragment)?'':fragment
+}
+export function Player() {
+  const [sheet,setSheet] = useState<Sheet>()
+  const [message,setMessage] = useState('')
+  const [code,setCode] = useState(invitation)
+  const [reload,setReload] = useState(0)
+  const [working,setWorking] = useState(false)
+  const [section,setSection] = useState('figur')
+
+  useEffect(()=>{
+    function changed(){
+      const next=invitation()
+      if(next){setSheet(undefined);setMessage('');setCode(next)}
+      else {setCode('');setSection(sections.has(location.hash.slice(1))?location.hash.slice(1):'figur')}
+    }
+    window.addEventListener('hashchange',changed)
+    return ()=>window.removeEventListener('hashchange',changed)
+  },[])
+  useEffect(()=>{
+    if(code)return
+    const controller=new AbortController()
+    let pending=false
+    async function load(){
+      if(pending)return
+      pending=true
+      try {
+        const res=await fetch('/api/player',{signal:controller.signal})
+        if(res.status===401){setSheet(undefined);setMessage('Für den Beitritt ist eine gültige Einladung erforderlich.');return}
+        if(!res.ok)throw Error()
+        const next=await res.json();if(!controller.signal.aborted){setSheet(next);setMessage('')}
+      } catch { if(!controller.signal.aborted){setSheet(undefined);setMessage('Verbindung fehlgeschlagen.')} }
+      finally { pending=false }
+    }
+    void load()
+    const timer=setInterval(load,2000)
+    return ()=>{controller.abort();clearInterval(timer)}
+  },[code,reload])
+
+  async function join(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    const name=new FormData(event.currentTarget).get('name')
+    setWorking(true)
+    try {
+      const res=await fetch('/api/player/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,name})})
+      if(!res.ok)throw Error()
+      history.replaceState(null,'','/player');setCode('');setMessage('')
+    } catch { setMessage('Beitritt fehlgeschlagen. Bitte Einladung prüfen.') }
+    finally { setWorking(false) }
+  }
+  return <div className="companion"><div className="companion-top"><a href="/">✧ Spieltisch</a><h1>Player Companion</h1></div>
+    {code?<form className="join-card" onSubmit={join}><label>Dein Spielername<input name="name" maxLength={100} required/></label><button disabled={working}>Speichern</button></form>:sheet&&<>
+      <div className="campaign-line">{sheet.campaign}</div>
+      {sheet.hero?<><section id="figur" tabIndex={-1} className="hero-card">
+        <img className="portrait" src="/art/wanderer.webp" alt="Illustration einer vermummten reisenden Person"/>
+        <div className="hero-identity"><h2>{sheet.hero}</h2><p>{sheet.archetype ? sheet.archetype+' · ' : ''}Stufe {sheet.level}</p></div>
+        <div className="vital"><span aria-hidden="true">♥</span> <strong>{sheet.hp}</strong> Lebenspunkte</div>
+      </section>
+      {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><dl className="score-grid">{attributes.map(key=>{
+        const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
+        return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
+      })}</dl></section>
+      <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3>{sheet.details.abilities.length?sheet.details.abilities.map((a,i)=><div className="ability-row" key={i}><p><strong>{a.name}</strong> · {a.remaining}/{a.maximum}</p><p>{a.description}</p></div>):<p>Keine Fähigkeiten eingetragen.</p>}</section></>}
+      <nav className="player-nav" aria-label="Charakterbereiche">{[['figur','◇','Figur'],['werte','▦','Werte'],['faehigkeiten','✧','Fähigkeiten']].map(([id,icon,label])=><a key={id} aria-current={section===id?'location':undefined} href={'#'+id} onClick={event=>{event.preventDefault();const panel=document.getElementById(id);panel?.focus({preventScroll:true});panel?.scrollIntoView();setSection(id)}}><span aria-hidden="true">{icon}</span>{label}</a>)}</nav>
+      </>:<p>Die Spielleitung weist dir einen Charakter zu.</p>}
+      <button className="quiet" onClick={()=>setReload(n=>n+1)}>Charakter aktualisieren</button></>}
+      <p role="status">{message}</p></div>
+}

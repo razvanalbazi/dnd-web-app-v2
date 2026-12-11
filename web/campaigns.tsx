@@ -1,4 +1,5 @@
-import {Summary,SheetEditor} from './sheets.js'
+import './dashboard.css'
+import {SheetEditor} from './sheets.js'
 import type {Details} from '../shared/sheet.js'
 import {Encounter} from './encounter.js'
 import {Projection} from './projection.js'
@@ -21,10 +22,11 @@ function Editor({label,hp,initial='',profile,save}:{label:string,hp?:number,init
   catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.')}
   finally{setBusy(false)}
  }
- return <form onSubmit={submit}><label>{label}<input required name="name" maxLength={100} defaultValue={initial}/></label>{hp!==undefined&&<label>Lebenspunkte<input type="number" name="hp" required min="0" max="9999" defaultValue={hp}/></label>}{profile&&<><label>Klasse<input name="archetype" maxLength={80} defaultValue={profile.archetype}/></label><label>Stufe<input name="level" type="number" required min={1} max={20} defaultValue={profile.level}/></label></>}<button disabled={busy}>Speichern</button><span role="alert">{error}</span></form>
+ return <form className={hp===undefined?'dm-editor compact-editor':'dm-editor hero-editor'} onSubmit={submit}><label>{label}<input required name="name" maxLength={100} defaultValue={initial}/></label>{hp!==undefined&&<label>Lebenspunkte<input type="number" name="hp" required min="0" max="9999" defaultValue={hp}/></label>}{profile&&<><label>Klasse<input name="archetype" maxLength={80} defaultValue={profile.archetype}/></label><label>Stufe<input name="level" type="number" required min={1} max={20} defaultValue={profile.level}/></label></>}<button disabled={busy}>Speichern</button><span role="alert">{error}</span></form>
 }
 export function Campaigns(){
  const [list,setList]=useState<Named[]>([]),[active,setActive]=useState<Campaign>(),[link,setLink]=useState(''),[error,setError]=useState('')
+ const [collapsed,setCollapsed]=useState(false)
  const base='/api/dm/campaigns'
  const selected=useRef(''),revision=useRef(0)
  async function refresh(id?:string){
@@ -35,24 +37,76 @@ export function Campaigns(){
   setList(rows)
   if(id){const detail=await api<Campaign>(base+'/'+id);if(seq===revision.current)setActive(detail)}
  }
- async function choose(id:string){selected.current=id;setLink('');setActive(undefined);await refresh(id)}
+ async function choose(id:string){
+  selected.current=id
+  setLink('')
+  setActive(undefined)
+  await refresh(id)
+  if(selected.current===id)window.scrollTo({top:0})
+ }
  useEffect(()=>{refresh().catch(()=>setError('Kampagnen konnten nicht geladen werden.'))},[])
  async function action(fn:()=>Promise<void>){try{await fn();setError('')}catch{setError('Aktion fehlgeschlagen. Bitte erneut versuchen.')}}
  const url=base+'/'+active?.id
- return <section><h2>Kampagnen</h2><Editor label="Neue Kampagne" save={async(name)=>{const result=await api<Named>(base,{name});await choose(result.id)}}/>
- <nav>{list.map(c=><button key={c.id} onClick={()=>action(async()=>{await choose(c.id)})}>{c.name}</button>)}</nav>
- {active&&<article key={active.id}><h2>{active.name}</h2><Editor label="Kampagnenname" initial={active.name} save={async(name)=>{await api(url,{name});await refresh(active.id)}}/>
- <h3>Charaktere</h3>{active.characters.map(h=><Editor key={h.id} label={'Charakter: '+h.name} initial={h.name} hp={h.hp} profile={h} save={async(name,hp,profile)=>{await api(url+'/characters/'+h.id,{name,hp,...profile});await refresh(active.id)}}/>)}
- {active.characters.map(h=><SheetEditor key={h.id} name={h.name} details={h.details} url={url+'/characters/'+h.id+'/sheet'} reload={()=>refresh(active.id)}/>)}
- <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
- <h3>Spielerzugänge</h3><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>{link&&<label>Einladungslink<input readOnly value={link} onFocus={e=>e.target.select()}/></label>}
- <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button>
- {active.members.map(m=><div key={m.id}>{!!m.dormant&&<button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/members/'+m.id+'/reinvite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Neuen Zugang für {m.name} erstellen</button>}<label>{m.name}<select value={m.character??''} onChange={e=>{const character=e.target.value;action(async()=>{await api(url+'/members/'+m.id,{character});await refresh(active.id)})}}><option value="" disabled>Figur zuweisen</option>{active.characters.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label><button onClick={()=>action(async()=>{await api(url+'/members/'+m.id+'/revoke',{});await refresh(active.id)})}>Zugang widerrufen</button></div>)}<Encounter id={active.id} heroes={active.characters} changed={()=>refresh(active.id)}/><Projection id={active.id}/></article>}<p role="alert">{error}</p></section>
-}
-type Sheet=Profile & {player:string,campaign:string,hero:string|null,hp:number|null,details:Details|null}
-export function Player(){
- const [sheet,setSheet]=useState<Sheet>(),[error,setError]=useState(''),[code,setCode]=useState(()=>location.hash.slice(1))
- async function refresh(){try{setSheet(await api<Sheet>('/api/player'));setError('')}catch{setSheet(undefined);setError('Für den Beitritt ist eine gültige Einladung erforderlich.')}}
- useEffect(()=>{if(code)return;let active=true,pending=false;async function tick(){if(pending)return;pending=true;try{const value=await api<Sheet>('/api/player');if(active){setSheet(value);setError('')}}catch{if(active){setSheet(undefined);setError('Für den Beitritt ist eine gültige Einladung erforderlich.')}}finally{pending=false}}tick();const timer=setInterval(tick,2000);return()=>{active=false;clearInterval(timer)}},[code])
- return <><h1>Player Companion</h1>{code?<Editor label="Dein Spielername" save={async(name)=>{await api('/api/player/join',{code,name});history.replaceState(null,'','/player');setCode('');await refresh()}}/>:sheet?<><h2>{sheet.campaign}</h2><p>{sheet.player}</p>{sheet.hero?<><h3>{sheet.hero}</h3><p>{sheet.archetype ? sheet.archetype+" · " : ""}Stufe {sheet.level}</p><p>{sheet.hp} Lebenspunkte</p>{sheet.details&&<Summary details={sheet.details}/>}</>:<p>Die Spielleitung weist dir einen Charakter zu.</p>}<button onClick={refresh}>Charakter aktualisieren</button></>:null}<p role="status">{error}</p></>
+ const characterCount=active?.characters.length ?? 0
+ const pages=[
+  {id:'dm-play',label:'Spielleitung',symbol:'◈'},
+  {id:'dm-party',label:'Charaktere',symbol:'♧'},
+  {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
+  {id:'dm-library',label:'Kampagnen',symbol:'▤'}
+ ]
+ return <section className={'dm-workspace'+(collapsed?' rail-folded':'')}>
+  <aside className="dm-rail">
+   <button type="button" className="rail-toggle" aria-controls="dm-navigation" aria-expanded={!collapsed}
+    aria-label={collapsed?'Navigation ausklappen':'Navigation einklappen'} onClick={()=>setCollapsed(!collapsed)}>
+    <span aria-hidden="true">☰</span><span className="rail-text">Navigation</span>
+   </button>
+   <nav id="dm-navigation" aria-label="Studio-Bereiche">
+    {pages.filter(item=>active||item.id==='dm-library').map(item=><a key={item.id} href={'#'+item.id} title={item.label} aria-label={item.label}>
+     <span aria-hidden="true" className="rail-icon">{item.symbol}</span><span className="rail-text">{item.label}</span>
+    </a>)}
+   </nav>
+   {!collapsed&&list.length>0&&<div className="rail-campaigns"><h3>Kampagnen</h3>
+    {list.map(c=><button type="button" key={c.id} aria-current={active?.id===c.id?'true':undefined} onClick={()=>action(()=>choose(c.id))}>{c.name}</button>)}
+   </div>}
+  </aside>
+  <div className="dm-content">
+   {active&&<article key={active.id}>
+    <section id="dm-play" className="dm-play" aria-label="Spielleitung">
+     <div className="dm-page-heading"><div><p className="dm-kicker">Spielleitung</p><h2>{active.name}</h2></div>
+      <a href="#dm-party" className="dm-group-link">{characterCount} {characterCount===1?'Charakter':'Charaktere'} <span aria-hidden="true">↘</span></a>
+     </div>
+     <div className="dm-table">
+      <div className="dm-scene"><Projection id={active.id}/></div>
+      <Encounter id={active.id} heroes={active.characters} changed={()=>refresh(active.id)}/>
+     </div>
+    </section>
+    <section id="dm-party" className="dm-admin-section"><h3>Charaktere</h3>
+     <div className="dm-character-list">{active.characters.map(h=><div className="dm-character" key={h.id}>
+      <Editor label={'Charakter: '+h.name} initial={h.name} hp={h.hp} profile={h}
+       save={async(name,hp,profile)=>{await api(url+'/characters/'+h.id,{name,hp,...profile});await refresh(active.id)}}/>
+      <SheetEditor name={h.name} details={h.details} url={url+'/characters/'+h.id+'/sheet'} reload={()=>refresh(active.id)}/>
+     </div>)}</div>
+     <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
+    </section>
+    <section id="dm-access" className="dm-admin-section"><h3>Spielerzugänge</h3>
+     <div className="dm-controls"><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>
+      <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button></div>
+     {link&&<label>Einladungslink<input readOnly value={link} onFocus={e=>e.target.select()}/></label>}
+     {active.members.map(m=><div key={m.id} className="dm-member">
+      {!!m.dormant&&<button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/members/'+m.id+'/reinvite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Neuen Zugang für {m.name} erstellen</button>}
+      <label>{m.name}<select value={m.character??''} onChange={e=>{const character=e.target.value;action(async()=>{await api(url+'/members/'+m.id,{character});await refresh(active.id)})}}>
+       <option value="" disabled>Figur zuweisen</option>{active.characters.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}
+      </select></label>
+      <button onClick={()=>action(async()=>{await api(url+'/members/'+m.id+'/revoke',{});await refresh(active.id)})}>Zugang widerrufen</button>
+     </div>)}
+    </section>
+   </article>}
+   <section id="dm-library" className="dm-admin-section"><h2>Kampagnen</h2>
+    {collapsed&&list.length>0&&<div className="dm-controls">{list.map(c=><button key={c.id} onClick={()=>action(()=>choose(c.id))}>{c.name}</button>)}</div>}
+    {active&&<Editor key={active.id} label="Kampagnenname" initial={active.name} save={async(name)=>{await api(url,{name});await refresh(active.id)}}/>}
+    <Editor label="Neue Kampagne" save={async(name)=>{const result=await api<Named>(base,{name});await choose(result.id)}}/>
+   </section>
+   <p role="alert">{error}</p>
+  </div>
+ </section>
 }

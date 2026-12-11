@@ -50,6 +50,11 @@ test('Kampagnen, Einladung, Zuweisung und Widerruf',async({page,browser})=>{
   const north=campaigns.find((c:{name:string})=>c.name==='Nord'),south=campaigns.find((c:{name:string})=>c.name==='Süd')
   const details=await(await page.request.get('/api/dm/campaigns/'+north.id)).json()
   expect((await page.request.post('/api/dm/campaigns/'+south.id+'/characters/'+details.characters[0].id,{headers:{origin},data:{name:'Fremd',hp:1}})).status()).toBe(404)
+  await player.goto(origin+'/player#werte')
+  await expect(player.getByRole('heading',{name:'Farn'})).toBeVisible()
+  await player.goto(link)
+  await expect(player.getByLabel('Dein Spielername')).toBeVisible()
+  await expect(player.getByRole('heading',{name:'Farn'})).toHaveCount(0)
   await page.getByRole('button',{name:'Zugang widerrufen'}).click()
   await expect.poll(async()=>(await player.request.get('/api/player')).status()).toBe(401)
  }finally{await player.close()}

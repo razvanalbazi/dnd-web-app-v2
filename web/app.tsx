@@ -1,5 +1,6 @@
 import {Display} from './projection.js'
-import {Campaigns,Player} from './campaigns.js'
+import {Player} from './player.js'
+import {Campaigns} from './campaigns.js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -30,7 +31,8 @@ function Studio() {
     } catch {setStatus('Verbindung fehlgeschlagen. Bitte erneut versuchen.')}
     finally {setBusy(false)}
   }
-  return <><h1>DM Studio</h1><form onSubmit={submit}>{area ? <><h2>{area}</h2></> : <label>DM-Zugangsschlüssel<input name="key" required type="password" autoComplete="current-password"/></label>}<button disabled={busy}>{area?'Abmelden':'Anmelden'}</button></form>{area && <Campaigns/>}<p role="status">{status}</p></>
+  return <><header className="studio-bar"><a className="wordmark" href="/"><b aria-hidden="true">✧</b> Spieltisch</a><h1>DM Studio</h1>{area&&<form onSubmit={submit}><h2>{area}</h2><button className="quiet" disabled={busy}>Abmelden</button></form>}</header>
+  {area?<Campaigns/>:<section className="login-panel"><h2>Spielleitung</h2><form onSubmit={submit}><label>DM-Zugangsschlüssel<input name="key" required type="password" autoComplete="current-password"/></label><button disabled={busy}>Anmelden</button></form></section>}<p className="studio-status" role="status">{status}</p></>
 }
 const roles = [
   ['/dm','DM Studio','Spielabend vorbereiten und leiten'],
@@ -40,6 +42,8 @@ const roles = [
 function App() {
   const path = location.pathname
   if(path === '/display') return <Display/>
-  return <main><header><a href="/">Spieltisch</a></header>{path === '/dm' ? <Studio/> : path === '/player' ? <Player/> : <><h1>Am Spieltisch</h1><p>Wähle deinen Zugang für den Spielabend.</p><nav>{roles.map(([url,name,description])=><a href={url} key={url}><strong>{name}</strong><span>{description}</span><i aria-hidden="true">↗</i></a>)}</nav></>}</main>
+  if(path==='/dm')return <main className="dm-app"><Studio/></main>
+  if(path==='/player')return <main className="player-app"><Player/></main>
+  return <main className="role-home"><header className="wordmark"><b aria-hidden="true">✧</b> Spieltisch</header><h1>Am Spieltisch</h1><nav>{roles.map(([url,name,description])=><a href={url} key={url}><strong>{name}</strong><span>{description}</span><i aria-hidden="true">↗</i></a>)}</nav></main>
 }
 createRoot(document.getElementById('root')!).render(<App/>)
