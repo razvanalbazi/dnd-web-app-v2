@@ -1,0 +1,75 @@
+import type { FastifyInstance } from 'fastify'
+import type { DatabaseSync } from 'node:sqlite'
+import { randomUUID,randomBytes,createHash } from 'node:crypto'
+
+export function campaigns(app:FastifyInstance,db:DatabaseSync) {
+  const revision=db.prepare('PRAGMA user_version').get()?.user_version
+  if(revision===1) db.exec(`BEGIN;
+    CREATE TABLE campaigns(id TEXT PRIMARY KEY,name TEXT NOT NULL);
+    CREATE TABLE characters(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id),name TEXT NOT NULL,hp INTEGER NOT NULL);
+    CREATE TABLE members(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id),name TEXT NOT NULL,character TEXT UNIQUE REFERENCES characters(id),invite TEXT UNIQUE,expires INTEGER NOT NULL,session TEXT UNIQUE);
+    PRAGMA user_version=2; COMMIT;`)
+  const hash=(s:string)=>createHash('sha256').update(s).digest('hex')
+  const secret=()=>randomBytes(32).toString('base64url')
+  const name=(data:unknown)=>typeof data==='string' && data.trim().length>0 && data.trim().length<=100
+  type Params={campaign:string,id:string}
+  type Body={name:string,hp:number,character:string,code:string}
+  type Route={Params:Params,Body:Body}
+  app.get('/api/dm/campaigns',()=>db.prepare('SELECT * FROM campaigns ORDER BY rowid').all())
+  app.post<Route>('/api/dm/campaigns',(req,res)=>{
+    if(!name(req.body?.name))return res.code(400).send()
+    const id=randomUUID()
+    db.prepare('INSERT INTO campaigns VALUES (?,?)').run(id,req.body.name.trim())
+    return {id}
+  })
+  app.get<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
+    const id=req.params.campaign
+    const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
+    if(!campaign)return res.code(404).send()
+    return {...campaign,characters:db.prepare('SELECT id,name,hp FROM characters WHERE campaign=?').all(id),members:db.prepare('SELECT id,name,character FROM members WHERE campaign=? AND session IS NOT NULL').all(id)}
+  })
+  app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
+    if(!name(req.body?.name))return res.code(400).send()
+    const result=db.prepare('UPDATE campaigns SET name=? WHERE id=?').run(req.body.name.trim(),req.params.campaign)
+    return res.code(result.changes?204:404).send()
+  })
+  for(const edit of [false,true]) app.post<Route>('/api/dm/campaigns/:campaign/characters'+(edit?'/:id':''),(req,res)=>{
+    const {campaign,id}=req.params
+    if(!name(req.body?.name)||!Number.isSafeInteger(req.body.hp)||req.body.hp<0||req.body.hp>9999)return res.code(400).send()
+    if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
+    const {hp}=req.body
+    const result=edit?db.prepare('UPDATE characters SET name=?,hp=? WHERE campaign=? AND id=?').run(req.body.name.trim(),hp,campaign,id):db.prepare('INSERT INTO characters VALUES (?,?,?,?)').run(randomUUID(),campaign,req.body.name.trim(),hp)
+    return res.code(result.changes?204:404).send()
+  })
+  app.post<Route>('/api/dm/campaigns/:campaign/invite',(req,res)=>{
+    if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(req.params.campaign))return res.code(404).send()
+    const code=secret()
+    db.prepare('INSERT INTO members(id,campaign,name,invite,expires) VALUES (?,?,?,?,?)').run(randomUUID(),req.params.campaign,'',hash(code),Date.now()+3600000)
+    return {code}
+  })
+  app.post<Route>('/api/player/join',(req,res)=>{
+    if(!name(req.body?.name)||typeof req.body.code!=='string')return res.code(400).send()
+    const token=secret()
+    const changed=db.prepare('UPDATE members SET name=?,invite=NULL,session=?,expires=? WHERE invite=? AND expires>?').run(req.body.name.trim(),hash(token),Date.now()+86400000,hash(req.body.code),Date.now())
+    if(!changed.changes)return res.code(403).send()
+    return res.header('Set-Cookie','player='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400').code(204).send()
+  })
+  app.post<Route>('/api/dm/campaigns/:campaign/members/:id',(req,res)=>{
+    const {campaign,id}=req.params
+    if(typeof req.body?.character!=='string')return res.code(400).send()
+    if(!db.prepare('SELECT 1 FROM characters WHERE id=? AND campaign=?').get(req.body.character,campaign))return res.code(404).send()
+    if(db.prepare('SELECT 1 FROM members WHERE character=? AND id<>?').get(req.body.character,id))return res.code(409).send()
+    const result=db.prepare('UPDATE members SET character=? WHERE id=? AND campaign=? AND session IS NOT NULL').run(req.body.character,id,campaign)
+    return res.code(result.changes?204:404).send()
+  })
+  app.post<Route>('/api/dm/campaigns/:campaign/members/:id/revoke',(req,res)=>{
+    const result=db.prepare('DELETE FROM members WHERE campaign=? AND id=?').run(req.params.campaign,req.params.id)
+    return res.code(result.changes?204:404).send()
+  })
+  app.get('/api/player',(req,res)=>{
+    const token=req.headers.cookie?.match(/(?:^|;\s*)player=([\w-]+)/)?.[1]??''
+    const row=db.prepare('SELECT m.name AS player,c.name AS campaign,h.name AS hero,h.hp FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
+    if(!row)return res.code(401).send()
+    return row
+  })
+}

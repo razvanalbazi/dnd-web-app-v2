@@ -1,6 +1,6 @@
 # D&D Web-App 2.0
 
-Lokaler Spieltisch für physische Würfel und Miniaturen. Das DM Studio, der Player Companion und das Battlefield Display teilen einen Fastify-Server. Der erste Lieferabschnitt ermöglicht eine geschützte DM-Sitzung. Die weiteren Spielfunktionen stehen in docs/ROADMAP.md.
+Lokaler Spieltisch für physische Würfel und Miniaturen. Das DM Studio, der Player Companion und das Battlefield Display teilen einen Fastify-Server. Der erste Lieferabschnitt ermöglicht eine geschützte DM-Sitzung. Im Content Studio lassen sich Kampagnen und Charaktere erstellen und bearbeiten. Ein Einladungslink gilt einmalig für eine Stunde. Nach dem Beitritt aktualisiert der DM die Teilnehmerliste und weist eine Figur zu. Im Player Companion lädt „Charakter aktualisieren“ die eigenen Werte. Die Spielersitzung gilt einen Tag und kann vom DM widerrufen werden. Die weiteren Spielfunktionen stehen in docs/ROADMAP.md.
 
 ## Auf dem Mac starten
 

@@ -1,3 +1,4 @@
+import { campaigns } from './campaigns.ts'
 import Fastify from 'fastify'
 import assets from '@fastify/static'
 import { DatabaseSync } from 'node:sqlite'
@@ -17,12 +18,15 @@ const key = digest(readFileSync(keyPath, 'utf8'))
 const db = new DatabaseSync(join(dir, 'spieltisch.sqlite'))
 const version = db.prepare('PRAGMA user_version').get()?.user_version
 if (version === 0) db.exec('BEGIN; CREATE TABLE sessions (token TEXT PRIMARY KEY, expires INTEGER NOT NULL); PRAGMA user_version=1; COMMIT;')
-else if (version !== 1) throw new Error('Unbekannte Datenbankversion')
+else if (version !== 1 && version !== 2) throw new Error('Unbekannte Datenbankversion')
 const app = Fastify({ bodyLimit: 4096 })
 app.addHook('onRequest', async (req, reply) => {
   if (req.headers.host !== authority) return reply.code(403).send()
   if (req.method === 'POST' && req.headers.origin !== 'http://' + authority) return reply.code(403).send()
-  if (req.url.startsWith('/api/')) reply.header('Cache-Control','no-store')
+  reply.header('Cache-Control','no-store')
+  if (/^\/api\/dm(?:\/|$)/.test(req.routeOptions.url ?? '')) {
+  if (!db.prepare('SELECT 1 FROM sessions WHERE token=? AND expires>?').get(tokenHash(req.headers.cookie), Date.now())) return reply.code(401).send()
+  }
 })
 const tokenHash = (cookie = '') => digest(cookie.match(/(?:^|;\s*)dm=([\w-]+)/)?.[1] ?? '').toString('hex')
 app.post<{Body: {key?: string}}>('/api/login', async (req, reply) => {
@@ -37,9 +41,9 @@ app.post('/api/logout', async (req, reply) => {
   return reply.header('Set-Cookie','dm=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0').code(204).send()
 })
 app.get('/api/dm', async (req, reply) => {
-  if (!db.prepare('SELECT 1 FROM sessions WHERE token=? AND expires>?').get(tokenHash(req.headers.cookie), Date.now())) return reply.code(401).send()
   return { area: 'Content Studio' }
 })
+campaigns(app, db)
 await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))
 app.addHook('onClose', async () => db.close())
