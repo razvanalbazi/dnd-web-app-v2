@@ -1,0 +1,29 @@
+# Roadmap · einzige technische Aufgabenliste
+
+Status aller Punkte: geplant, nicht implementiert oder getestet. Lead Codex aktualisiert Status nach tatsächlicher Ausführung und verlinkt Commits/Tests. Keine frei geschätzten Prozente.
+
+## V0.1 – erster spielbarer Ablauf
+Kleine vertikale Schnitte, nach jedem Schnitt starten und prüfen. Nicht alles als einen großen Task delegieren.
+- [ ] A: Neues, isoliertes Repository scaffolden; gemeinsam startbarer React/Fastify-Build, SQLite-Migration, drei Routen, Smoke-Test, dokumentierte Befehle. Geschützten DM-Zugang anlegen, keine Default-Passwörter.
+- [ ] B: DM kann Kampagne und einfache eigene Charaktere erstellen/öffnen/speichern. Zweite Kampagne getrennt; Neustart-Persistenz. Spieler tritt per Einladung bei, DM weist Charakter zu, eigene Werte sichtbar. Zugriff auf fremde Kampagne/Figur verweigert.
+- [ ] C: DM veröffentlicht eigene Beispielkarte; separate autorisierte Beameransicht empfängt Freigabe, nicht private Vorschau. Raster kalibrieren, Schwarzbild. Keine digitalen Tokens. Karte nur rechtmäßig verwenden. 
+- [ ] D: DM erstellt Begegnung mit zwei Helden und mindestens einem Gegner; Initiative aus physischen Würfen eingeben, Ziel wählen, Angriffswurf und physischen Schaden erfassen, regelbasierte Auswertung, LP ändern, Zug getrennt wechseln. Spieleransicht aktualisiert. Aktionsprotokoll und DM-Korrektur. Keine geheimen Gegnerdaten übertragen.
+- [ ] E: Integrierter Ablauf, Tests für Kampagnentrennung, Zugriff, Reconnect, Persistenz, keine doppelte Mutation; DM + mehrere Spieler + Display per Playwright. Konsistentes Backup/Restore. Geräteprüfungen Mac/iPad/iPhone/Beamer separat; LAN und sichere Sitzung prüfen. Private Vorschau und Review. Praktische Tests dürfen unabhängige Entwicklung nicht blockieren, aber fehlende Nachweise bleiben offen.
+
+V0.1-Abnahme: Der DM kann mit zwei selbst erstellten Charakteren und einem Gegner einen kurzen Kampf mit realen Würfeln leiten, Spieler können beitreten und eigene Werte sehen, Beamer zeigt freigegebene Karte, nach Neustart kann Sitzung fortgesetzt werden. Zielgröße 4–5 Spieler früh testen. Ein vollständiger D&D-Regelsatz gehört noch nicht zu V0.1.
+
+## Danach
+- V0.2: Charaktererstellung und Sheets, Klassen, Attribute, Fähigkeiten, Level/Rast.
+- V0.3: Generische Kampfregeln, Ressourcen, Zauber, Zustände, Effekte, Bossmechaniken, DM-Eingriffe.
+- V0.4: Gegenstandsbibliothek, Inventar, Ausrüstung, Gruppenbeute, Gold, idempotente Vergaben.
+- V0.5: Szenen/Medien, Kartenimport, Kalibrierungskomfort, Handouts, manuelle Kartenaufdeckung mit echtem Geheimnisschutz.
+- V0.6: Händler, Kauf/Verkauf, Schmiede und atomare Transaktionen.
+- V0.7: Content Studio und validierter Kampagnenimport/-export, Vorlagen.
+- V0.8: NPCs, Quests, Chronik und Kompendium.
+- V0.9: Generische Beispielkampagne, Stabilität, Last/Mehrspieler, Backup und Wiederherstellung, praktische Geräteprüfung.
+- V1.0: Generische Plattform, durchgängiger Spielabend; PO bewertet Produktqualität.
+- V1.1: Eldrath als eigenes Kampagnenpaket mit eigenen Regelprofilen, vollständiger Story und Balancing; aktuelle autorisierte Inhalte prüfen.
+- V1.2+: Animationen, Ambient/Audio-Mixer, Komfortfunktionen. Keine digitale Figurenerfassung oder digitalen Würfel.
+
+## Tools nach Bedarf
+Git Worktrees, Codex native Subagents, Playwright, vorhandener Test-Runner (alternativ Vitest), GitHub Actions optional, Frontend Design Skill, Chrome DevTools MCP, Context7 optional. Erst vorhandene Tools prüfen, dann offizielle Quellen, kompatible Versionen und Rechte. Keine Installationsphase als Blocker für A/B. Messgrößen: ausgelieferte Nutzerabläufe, Auftrags-zu-Vorschau-Zeit, Wartezeiten, Regressionen.
