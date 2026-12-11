@@ -2,13 +2,13 @@ import {armorProfile} from './armor-profiles.ts'
 import {ruleProfile} from './rule-profiles.ts'
 import {classArmorFor} from './class-profiles.ts'
 import {combatGear} from './equipment.ts'
-import {normalizedBaseArmor,attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor} from '../shared/combat.ts'
+import {normalizedBaseArmor,attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor,type HealingResult} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 type EnemyInput={bossPhase?:BossPhaseConfig,name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
 type Fighter={bossPhase?:BossPhase,startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
-type Battle={acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
+type Battle={playerHealing?:HealingResult,acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
 type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
 export function battles(app:FastifyInstance,db:DatabaseSync){
@@ -82,6 +82,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       battle.log.push(target.name+' · Initiative korrigiert auf '+b.amount)
       break
      case 'attack':{
+      if(battle.playerHealing){db.exec('ROLLBACK');return res.code(409).send()}
       if(!target||target.id===actor.id||!integer(b.roll,1,20)||!integer(b.modifier,-20,20))throw new RangeError()
       const modifier=b.modifier+combatGear(db,actor).equipmentAttack
       const hit=attackHits(b.roll,modifier,effectiveArmor({...target,...combatGear(db,target),...classArmorFor(db,target)}))
@@ -141,6 +142,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       const next=battle.fighters.findIndex(f=>!battle!.acted!.includes(f.id))
       if(next<0){battle.round++;battle.acted=[];battle.turn=0}else battle.turn=next
       delete battle.playerAttack
+      delete battle.playerHealing
       battle.pending=null;battle.log.push('Am Zug: '+battle.fighters[battle.turn].name);break
      default:throw new RangeError()
     }

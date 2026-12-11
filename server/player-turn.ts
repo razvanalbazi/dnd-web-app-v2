@@ -1,21 +1,21 @@
 import {combatGear} from './equipment.ts'
-import {resourceFor,spellModifier,spendAbility} from '../shared/sheet.ts'
+import {resourceFor,spellModifier,spendAbility,type Details} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
-import { attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type ConditionArmor } from '../shared/combat.ts'
+import { attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type ConditionArmor,type HealingResult } from '../shared/combat.ts'
 import { loadDetails } from './sheets.ts'
 
-type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
+type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, startingHp?:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
 type PlayerAttack = {actor:string, target:string, hit:boolean, origin:'dm'|'player'}
 type Battle = {
   revision:number, turn:number, fighters:Fighter[], pending:string|null,
-  playerAttack?:PlayerAttack, playerActionsEnabled?:boolean, log:string[]
+  playerAttack?:PlayerAttack, playerHealing?:HealingResult, playerActionsEnabled?:boolean, log:string[]
 }
 type Identity = {member:string, campaign:string, character:string|null}
 type Target = {id:string, name:string}
 type Action = {
-  action:'attack'|'damage', actor:string, revision:number, requestId:string,
+  action:'attack'|'damage'|'heal', actor:string, revision:number, requestId:string,
   target:string, roll?:number, ability?:number, sheetRevision?:number, amount?:number
 }
 
@@ -40,6 +40,13 @@ function readBattle(db:DatabaseSync,campaign:string):Battle|null {
   return row?JSON.parse(String(row.state)):null
 }
 function nameAndId(f:Fighter):Target { return {id:f.id,name:f.name} }
+function healingTargets(battle:Battle){
+  return battle.fighters.filter(f=>f.hero&&f.startingHp!==undefined&&f.hp<f.startingHp)
+}
+function saveSpentAbility(db:DatabaseSync,character:string,sheet:Details){
+  sheet.revision++
+  db.prepare('UPDATE character_details SET contents=? WHERE character=?').run(JSON.stringify(sheet),character)
+}
 function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
   if(!battle?.playerActionsEnabled || !who.character ||
      !battle.fighters.some(f=>f.hero && f.id===who.character))return {phase:'inactive'} as const
@@ -47,6 +54,7 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
   if(active.id!==who.character || active.hp<=0)return {phase:'waiting'} as const
   const base={actor:who.character,revision:battle.revision}
   const targets=battle.fighters.filter(f=>!f.hero && f.hp>0)
+  if(battle.playerHealing)return {...base,phase:'done',healed:battle.playerHealing.amount} as const
   if(battle.playerAttack || battle.pending){
     const attack=battle.playerAttack
     const target=targets.find(f=>f.id===battle.pending)
@@ -55,22 +63,31 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
     return {...base,phase:'done',hit:attack?.hit} as const
   }
   const sheet=loadDetails(db,who.character)
-  return {...base,phase:'attack',targets:targets.map(nameAndId),sheetRevision:sheet.revision,
+  const heals=sheet.abilities.flatMap((a,index)=>{
+    const rule=a.healing
+    if(!rule)return []
+    const candidates=healingTargets(battle).filter(f=>rule.target==='party'||f.id===active.id)
+    return [{index,name:a.name,maxRoll:rule.maxRoll,remaining:resourceFor(a,sheet.pools)?.remaining??0,targets:candidates.map(nameAndId)}]
+  })
+  return {...base,...(heals.length?{heals}:{}),phase:'attack',targets:targets.map(nameAndId),sheetRevision:sheet.revision,
     modifier:Math.floor((sheet.scores.Stärke-10)/2)+combatGear(db,active).equipmentAttack,
-    abilities:sheet.abilities.map((a,index)=>{
+    abilities:sheet.abilities.flatMap((a,index)=>{
+      if(a.healing)return []
       const resource=resourceFor(a,sheet.pools)
-      return {...(a.spellAttribute?{spellAttribute:a.spellAttribute,modifier:spellModifier(sheet.scores,a.spellAttribute,a.attackBonus??0)}:{}),index,name:a.name,remaining:resource?.remaining??0,attackBonus:a.attackBonus??0,poolName:a.poolId?resource?.name:undefined}
+      return [{...(a.spellAttribute?{spellAttribute:a.spellAttribute,modifier:spellModifier(sheet.scores,a.spellAttribute,a.attackBonus??0)}:{}),index,name:a.name,remaining:resource?.remaining??0,attackBonus:a.attackBonus??0,poolName:a.poolId?resource?.name:undefined}]
     })} as const
 }
 function validate(b:Action){
-  if(!b || !['attack','damage'].includes(b.action) || typeof b.requestId!=='string' ||
+  if(!b || !['attack','damage','heal'].includes(b.action) || typeof b.requestId!=='string' ||
      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(b.requestId) ||
      typeof b.actor!=='string' || typeof b.target!=='string' || !integer(b.revision,0,Number.MAX_SAFE_INTEGER))throw new Rejected(400)
-  const specific=b.action==='attack'?['roll','ability','sheetRevision']:['amount']
+  const specific=b.action==='attack'?['roll','ability','sheetRevision']:b.action==='heal'?['amount','ability','sheetRevision']:['amount']
   const allowed=['action','actor','target','requestId','revision',...specific]
   if(Object.keys(b).some(key=>!allowed.includes(key)))throw new Rejected(400)
   if(b.action==='attack' && (!integer(b.roll,1,20) || !integer(b.sheetRevision,0,Number.MAX_SAFE_INTEGER) ||
      (b.ability!==undefined && !integer(b.ability,0,11))))throw new Rejected(400)
+  if(b.action==='heal'&&(!integer(b.amount,1,99)||!integer(b.ability,0,11)||
+    !integer(b.sheetRevision,0,Number.MAX_SAFE_INTEGER)))throw new Rejected(400)
   if(b.action==='damage' && !integer(b.amount,0,9999))throw new Rejected(400)
 }
 function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
@@ -78,9 +95,25 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
   if(battle.revision!==body.revision)throw new Rejected(409)
   const actor=battle.fighters[battle.turn]
   if(!actor?.hero || actor.id!==who.character || actor.hp<=0)throw new Rejected(403)
-  const target=battle.fighters.find(f=>!f.hero && f.hp>0 && f.id===body.target)
+  if(battle.playerHealing)throw new Rejected(409)
+  const target=(body.action==='heal'?healingTargets(battle):battle.fighters.filter(f=>!f.hero&&f.hp>0)).find(f=>f.id===body.target)
   if(!target)throw new Rejected(400)
-  if(body.action==='attack'){
+  if(body.action==='heal'){
+    if(battle.playerAttack||battle.pending)throw new Rejected(409)
+    const sheet=loadDetails(db,who.character)
+    if(sheet.revision!==body.sheetRevision)throw new Rejected(409)
+    const ability=sheet.abilities[body.ability!]
+    const rule=ability?.healing
+    if(!rule||body.amount!>rule.maxRoll||(rule.target==='self'&&target.id!==actor.id))throw new Rejected(400)
+    if(!spendAbility(ability,sheet.pools))throw new Rejected(409)
+    const amount=Math.min(body.amount!,target.startingHp!-target.hp)
+    const before=target.hp
+    target.hp+=amount
+    saveSpentAbility(db,who.character,sheet)
+    db.prepare('UPDATE characters SET hp=? WHERE campaign=? AND id=?').run(target.hp,who.campaign,target.id)
+    battle.playerHealing={actor:actor.id,target:target.id,amount}
+    battle.log.push(actor.name+' → '+target.name+' · '+ability.name+': '+before+' → '+target.hp+' LP · Heilung +'+amount+' · Wurf '+body.amount)
+  }else if(body.action==='attack'){
     if(battle.playerAttack || battle.pending)throw new Rejected(409)
     const sheet=loadDetails(db,who.character)
     if(sheet.revision!==body.sheetRevision)throw new Rejected(409)
@@ -88,11 +121,10 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     let modifier=Math.floor((sheet.scores.Stärke-10)/2)+combatGear(db,actor).equipmentAttack
     if(body.ability!==undefined){
       const ability=sheet.abilities[body.ability]
-      if(!ability || !spendAbility(ability,sheet.pools))throw new Rejected(409)
+      if(!ability || ability.healing || !spendAbility(ability,sheet.pools))throw new Rejected(409)
       move=ability.name
       modifier=ability.spellAttribute?spellModifier(sheet.scores,ability.spellAttribute,ability.attackBonus??0):modifier+(ability.attackBonus??0)
-      sheet.revision++
-      db.prepare('UPDATE character_details SET contents=? WHERE character=?').run(JSON.stringify(sheet),who.character)
+      saveSpentAbility(db,who.character,sheet)
     }
     const roll=body.roll!
     const hit=attackHits(roll,modifier,effectiveArmor({...target,...combatGear(db,target)}))

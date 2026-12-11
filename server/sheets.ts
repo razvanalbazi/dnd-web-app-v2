@@ -20,7 +20,10 @@ function validPool(p:Pool){
 }
 function validAbility(a:Ability,poolIds:Set<string>){
   return validResource(a) && typeof a.description==='string' && a.description.length<=500 &&
-    (a.spellAttribute===undefined||spellAttributes.includes(a.spellAttribute)) &&
+    (a.healing===undefined
+      ?a.spellAttribute===undefined||spellAttributes.includes(a.spellAttribute)
+      :a.healing!==null&&['self','party'].includes(a.healing.target)&&Number.isInteger(a.healing.maxRoll)&&
+        a.healing.maxRoll>=1&&a.healing.maxRoll<=99&&a.spellAttribute===undefined&&!a.attackBonus) &&
     (a.poolId===undefined||poolIds.has(a.poolId)) &&
     (a.attackBonus===undefined || (Number.isInteger(a.attackBonus) && a.attackBonus>=0 && a.attackBonus<=10))
 }
@@ -36,7 +39,8 @@ export function sheets(app:FastifyInstance,db:DatabaseSync){
     if(!b||b.revision!==current.revision)return res.code(409).send()
     if(b.action==='edit'){
       // An older editor cannot represent a pooled sheet without losing its bindings.
-      if(b.editorVersion!==2&&current.abilities.some(a=>a.spellAttribute!==undefined))return res.code(409).send()
+      if(b.editorVersion!==3&&current.abilities.some(a=>a.healing!==undefined))return res.code(409).send()
+      if(b.editorVersion!==2&&b.editorVersion!==3&&current.abilities.some(a=>a.spellAttribute!==undefined))return res.code(409).send()
       if(b.pools===undefined&&current.pools.length)return res.code(409).send()
       const pools=b.pools===undefined?[]:b.pools
       if(!Array.isArray(pools)||pools.length>12||!pools.every(validPool))return res.code(400).send()
@@ -44,12 +48,16 @@ export function sheets(app:FastifyInstance,db:DatabaseSync){
       if(poolIds.size!==pools.length)return res.code(400).send()
       if(!b.scores||!attributes.every(key=>Number.isInteger(b.scores[key])&&b.scores[key]>=1&&b.scores[key]<=30)||
         !Array.isArray(b.abilities)||b.abilities.length>12||!b.abilities.every(a=>validAbility(a,poolIds)))return res.code(400).send()
+      if(b.editorVersion!==3&&b.abilities.some(a=>a.healing!==undefined))return res.code(400).send()
       current.scores=Object.fromEntries(attributes.map(key=>[key,b.scores[key]])) as Details['scores']
       current.pools=pools.map(({id,name,maximum,remaining,recovery})=>({id,name:name.trim(),maximum,remaining,recovery}))
-      current.abilities=b.abilities.map(({name,description,maximum,remaining,recovery,attackBonus,poolId,spellAttribute})=>({name:name.trim(),description,maximum,remaining,recovery,attackBonus:attackBonus??0,poolId,spellAttribute}))
+      current.abilities=b.abilities.map(({name,description,maximum,remaining,recovery,attackBonus,poolId,spellAttribute,healing})=>({
+        name:name.trim(),description,maximum,remaining,recovery,attackBonus:attackBonus??0,poolId,spellAttribute,
+        ...(healing?{healing:{target:healing.target,maxRoll:healing.maxRoll}}:{})
+      }))
     }else if(b.action==='use'){
       const ability=Number.isInteger(b.index)?current.abilities[b.index]:undefined
-      if(!ability||!spendAbility(ability,current.pools))return res.code(400).send()
+      if(!ability||ability.healing||!spendAbility(ability,current.pools))return res.code(400).send()
     }else if(b.action==='short'||b.action==='long'){
       for(const a of [...current.pools,...current.abilities.filter(ability=>ability.poolId===undefined)])if(a.recovery==='short'||(a.recovery==='long'&&b.action==='long'))a.remaining=a.maximum
     }else return res.code(400).send()

@@ -7,7 +7,8 @@ export type SpellAttribute=typeof spellAttributes[number]
 export function spellModifier(scores:Scores,attribute:SpellAttribute,bonus:number){
   return Math.floor((scores[attribute]-10)/2)+bonus
 }
-export type Ability = Resource & {spellAttribute?:SpellAttribute,poolId?:string,attackBonus?:number,description:string}
+export type HealingRule = {target:'self'|'party',maxRoll:number}
+export type Ability = Resource & {healing?:HealingRule,spellAttribute?:SpellAttribute,poolId?:string,attackBonus?:number,description:string}
 export function resourceFor(ability:Ability,pools:Pool[]):Ability|Pool|undefined {
   return ability.poolId===undefined?ability:pools.find(pool=>pool.id===ability.poolId)
 }

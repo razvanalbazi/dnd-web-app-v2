@@ -1,9 +1,9 @@
-import {effectiveArmor,type BossPhase,type ConditionArmor} from '../shared/combat.js'
+import {effectiveArmor,type BossPhase,type ConditionArmor,type HealingResult} from '../shared/combat.js'
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
 type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
-type Battle = {
+type Battle = {playerHealing?:HealingResult,
   fighters:Fighter[]
   turn:number
   round:number
@@ -219,8 +219,9 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
         </select></label>
         <NumberField label="Physischer Angriffswurf" name="roll" value={1} min={1} max={20}/>
         <NumberField label="Angriffsmodifikator" name="modifier" value={0} min={-20} max={20}/>
-        <button className="action-primary" disabled={busy||!target} value="attack">Angriff auswerten</button>
+        <button className="action-primary" disabled={busy||!target||!!battle.playerHealing} value="attack">Angriff auswerten</button>
       </form>
+      {battle.playerHealing&&<p>Heilung abgeschlossen · {battle.fighters.find(f=>f.id===battle.playerHealing?.target)?.name} +{battle.playerHealing.amount} LP</p>}
       {battle.pending&&<form className="dm-damage" onSubmit={submit}>
         <input type="hidden" name="target" value={battle.pending}/>
         <strong>Treffer · {battle.fighters.find(f=>f.id===battle.pending)?.name}</strong>
