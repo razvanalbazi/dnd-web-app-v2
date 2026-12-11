@@ -1,3 +1,4 @@
+import {combatGear} from './equipment.ts'
 import {attackHits,effectiveArmor,type ConditionArmor} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
@@ -14,8 +15,9 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
  CREATE TABLE battle_requests(campaign TEXT NOT NULL,request TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(campaign,request));
  PRAGMA user_version=4;COMMIT;`)
  const url='/api/dm/campaigns/:campaign/battle'
+ const withGear=(b:Battle|null)=>b?{...b,fighters:b.fighters.map(f=>({...f,...combatGear(db,f)}))}:null
  const read=(id:string):Battle|null=>{const row=db.prepare('SELECT state FROM battles WHERE campaign=?').get(id);return row?JSON.parse(String(row.state)):null}
- app.get<{Params:{campaign:string}}>(url,(req)=>({battle:read(req.params.campaign),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
+ app.get<{Params:{campaign:string}}>(url,(req)=>({battle:withGear(read(req.params.campaign)),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
  app.post<{Params:{campaign:string},Body:Input}>(url,(req,res)=>{
   const id=req.params.campaign,b=req.body
   if(!b||typeof b.requestId!=='string'||!/^[-a-f0-9]{36}$/.test(b.requestId))return res.code(400).send()
@@ -24,7 +26,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
   try{
    let battle=read(id)
    const previous=db.prepare('SELECT payload FROM battle_requests WHERE campaign=? AND request=?').get(id,b.requestId)
-   if(previous){db.exec('ROLLBACK');return previous.payload===JSON.stringify(b)?{battle}:res.code(409).send()}
+   if(previous){db.exec('ROLLBACK');return previous.payload===JSON.stringify(b)?{battle:withGear(battle)}:res.code(409).send()}
    const last=db.prepare("SELECT MAX(CAST(json_extract(state,'$.revision') AS INTEGER)) AS revision FROM battle_history WHERE campaign=?").get(id)
    const revision=battle?.revision??Number(last?.revision??0)
    if(revision!==b.revision){db.exec('ROLLBACK');return res.code(409).send()}
@@ -72,9 +74,10 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       break
      case 'attack':{
       if(!target||target.id===actor.id||!integer(b.roll,1,20)||!integer(b.modifier,-20,20))throw new RangeError()
-      const hit=attackHits(b.roll,b.modifier,effectiveArmor(target))
+      const modifier=b.modifier+combatGear(db,actor).equipmentAttack
+      const hit=attackHits(b.roll,modifier,effectiveArmor({...target,...combatGear(db,target)}))
       battle.playerAttack={actor:actor.id,target:target.id,hit,origin:'dm'}
-      battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+b.modifier+' = '+(b.roll+b.modifier)+(hit?' · Treffer':' · verfehlt'));break
+      battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+modifier+' = '+(b.roll+modifier)+(hit?' · Treffer':' · verfehlt'));break
      }
      case 'condition-add':
      case 'condition-remove': {
@@ -127,11 +130,12 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
    db.prepare('INSERT INTO battles VALUES (?,?) ON CONFLICT(campaign) DO UPDATE SET state=excluded.state').run(id,JSON.stringify(battle))
    db.prepare('INSERT INTO battle_requests VALUES (?,?,?)').run(id,b.requestId,JSON.stringify(b))
    if(b.action==='finish'){
-    db.prepare('INSERT INTO battle_history VALUES (?,?,?)').run(randomUUID(),id,JSON.stringify(battle))
+    db.prepare('INSERT INTO battle_history VALUES (?,?,?)').run(randomUUID(),id,JSON.stringify(withGear(battle)))
     db.prepare('DELETE FROM battles WHERE campaign=?').run(id)
     db.exec('COMMIT');return {battle:null,revision:battle.revision}
    }
-   db.exec('COMMIT');return {battle,revision:battle.revision}
+   const result=withGear(battle)
+   db.exec('COMMIT');return {battle:result,revision:battle.revision}
   }catch(err){db.exec('ROLLBACK');if(err instanceof RangeError)return res.code(400).send();throw err}
  })
 }

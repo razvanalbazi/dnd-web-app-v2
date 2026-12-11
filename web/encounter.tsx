@@ -2,7 +2,7 @@ import {effectiveArmor,type ConditionArmor} from '../shared/combat.js'
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {hp:number, armor:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
+type Fighter = Hero & {hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {
   fighters:Fighter[]
   turn:number
@@ -156,7 +156,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
           <button type="button" disabled={busy||enemyCount<=1} onClick={()=>setEnemyCount(count=>count-1)}>Letzten Gegner entfernen</button>
         </div>
       </fieldset>
-      <p>Helden beginnen mit Rüstungsklasse 10. Initiative am Tisch würfeln und eintragen.</p>
+      <p>Helden beginnen mit Basis-Rüstungsklasse 10 plus aktiver Ausrüstung. Initiative am Tisch würfeln und eintragen.</p>
       <button disabled={busy||!roster.length} value="start">Begegnung beginnen</button>
     </form>
     <p role="status">{status||syncError}</p>
@@ -183,6 +183,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
                   title={fighter.hp+' LP · Begegnungsbeginn: '+fighter.startingHp+' LP'}/>}
               </span>
             </button>
+            {(!!fighter.equipmentAttack||!!fighter.equipmentArmor)&&<small>Waffenbonus +{fighter.equipmentAttack??0} · RK gesamt {effectiveArmor(fighter)}</small>}
             {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.map(label=>{
               const delta=fighter.conditionArmor?.find(effect=>effect.name===label)?.delta
               return delta?label+' (RK '+(delta>0?'+':'')+delta+')':label

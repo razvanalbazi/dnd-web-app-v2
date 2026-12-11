@@ -1,3 +1,4 @@
+import {combatGear} from './equipment.ts'
 import {resourceFor,spendAbility} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
@@ -55,7 +56,7 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
   }
   const sheet=loadDetails(db,who.character)
   return {...base,phase:'attack',targets:targets.map(nameAndId),sheetRevision:sheet.revision,
-    modifier:Math.floor((sheet.scores.Stärke-10)/2),
+    modifier:Math.floor((sheet.scores.Stärke-10)/2)+combatGear(db,active).equipmentAttack,
     abilities:sheet.abilities.map((a,index)=>{
       const resource=resourceFor(a,sheet.pools)
       return {index,name:a.name,remaining:resource?.remaining??0,attackBonus:a.attackBonus??0,poolName:a.poolId?resource?.name:undefined}
@@ -93,8 +94,8 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
       sheet.revision++
       db.prepare('UPDATE character_details SET contents=? WHERE character=?').run(JSON.stringify(sheet),who.character)
     }
-    const modifier=Math.floor((sheet.scores.Stärke-10)/2)+attackBonus,roll=body.roll!
-    const hit=attackHits(roll,modifier,effectiveArmor(target))
+    const modifier=Math.floor((sheet.scores.Stärke-10)/2)+attackBonus+combatGear(db,actor).equipmentAttack,roll=body.roll!
+    const hit=attackHits(roll,modifier,effectiveArmor({...target,...combatGear(db,target)}))
     battle.playerAttack={actor:actor.id,target:target.id,origin:'player',hit}
     battle.pending=hit?target.id:null
     battle.log.push(actor.name+' → '+target.name+' · '+move+': '+roll+' + '+modifier+' = '+(roll+modifier)+(hit?' · Treffer':' · verfehlt'))

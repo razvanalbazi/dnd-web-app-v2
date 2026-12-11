@@ -40,6 +40,8 @@ Die Spielleitung wählt ein bis zwölf verschiedene eigene Figuren und ein bis z
 
 Im DM Studio eine Kampagne öffnen und zu „Gegenstände“ wechseln. Eine eigene Vorlage mit Namen und Beschreibung anlegen, Figur und Menge wählen und die Vergabe bestätigen. Weitere Vergaben derselben Vorlage erhöhen den Bestand. Im Player Companion zeigt „Inventar“ die eigenen Gegenstände, Mengen und aufklappbaren Beschreibungen. Der DM kann Gegenstände als ausgerüstet markieren oder ablegen. In der Gruppenbeute erfasst er Gegenstände und Gold und verteilt sie aus dem vorhandenen Bestand an einzelne Figuren. Im Player Companion erscheinen das eigene Gold und die ausgerüsteten Gegenstände. Das Backup enthält Bestände, Ausrüstung und Buchungen.
 
+Bei einer neuen Ausrüstungsvorlage kann der DM Hand oder Körper als Slot festlegen. Die Hand liefert einen Angriffsbonus, der Körper einen Bonus auf die Rüstungsklasse. Die Spielleitung legt Mindeststufe und bei Bedarf ein Mindestattribut fest. Zum Wechsel zuerst den belegten Slot freigeben und dann den neuen Gegenstand anlegen. Sinkt ein Wert unter die Voraussetzung, entfällt der Bonus.
+
 ## Szenen, Karten und Handouts
 
 Unter „Projektion“ den Szenentyp wählen. Atmosphäre und taktische Karte behalten je einen eigenen Titel. „Entwurf speichern“ hält die Änderung im Studio. „Szene freigeben“ wechselt das Beamerbild.

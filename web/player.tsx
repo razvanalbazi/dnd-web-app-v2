@@ -1,5 +1,5 @@
 import {AbilityList} from './sheets.js'
-import {ItemCard,type ItemTraits} from './item-card.tsx'
+import {ItemCard,hasItemDetails,gearBonuses,type ItemTraits} from './item-card.tsx'
 import {PlayerShop} from './shop.js'
 import {PublishedHandout} from './handouts.js'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -63,6 +63,7 @@ export function Player() {
     } catch { if(invitation()===code)setMessage('Beitritt fehlgeschlagen. Bitte Einladung prüfen.') }
     finally { setWorking(false) }
   }
+  const gear=gearBonuses(sheet?.inventory??[])
   return <div className="companion"><div className="companion-top"><a href="/">✧ Spieltisch</a><h1>Player Companion</h1></div>
     {code?<form className="join-card" onSubmit={join}><label>Dein Spielername<input name="name" maxLength={100} required/></label><button disabled={working}>Speichern</button></form>:sheet&&<>
       <div className="campaign-line">{sheet.campaign}</div>
@@ -73,14 +74,14 @@ export function Player() {
       </section>
       <PublishedHandout handout={sheet.handout}/>
       <PlayerTurn key={sheet.campaign+sheet.hero}/>
-      {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><dl className="score-grid">{attributes.map(key=>{
+      {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><p>Waffenbonus +{gear.attack} · Rüstungsklasse {10+gear.armor}</p><dl className="score-grid">{attributes.map(key=>{
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
       })}</dl></section>
       <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3><AbilityList details={sheet.details}/></section></>}
       <section id="inventar" tabIndex={-1} className="player-panel" aria-label="Inventar"><h3>Inventar</h3><p className="carried-gold">Gold: {sheet.gold}</p>
         {sheet.inventory.length ? <ul className="carried-items">{sheet.inventory.map(item=>
-          <li key={item.id}>{item.rarity&&item.value!==undefined?<ItemCard item={item}/>:<details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span>{item.equipped&&<small>Ausgerüstet</small>}</summary>
+          <li key={item.id}>{hasItemDetails(item)?<ItemCard item={item}/>:<details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span>{item.equipped&&<small>Ausgerüstet</small>}</summary>
             <p>{item.description || 'Keine Beschreibung hinterlegt.'}</p></details>}</li>)}</ul> : <p>Dein Inventar ist leer.</p>}
       </section>
       {sheet.characterId&&<PlayerShop characterId={sheet.characterId} holdings={sheet.inventory} onPurchase={()=>setReload(n=>n+1)}/>}

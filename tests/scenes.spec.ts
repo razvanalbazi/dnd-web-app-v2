@@ -6,6 +6,9 @@ import {mkdtempSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+import Fastify from 'fastify'
+import {sheets} from '../server/sheets.ts'
+import {inventory} from '../server/inventory.ts'
 
 test('Nur die freigegebene Szene erreicht den Beamer beim Moduswechsel und Reconnect',async({page,browser})=>{
   const privateMap='Verdeckter Seitenpfad',privateScene='DM-Notiz im Mondwald'
@@ -106,7 +109,14 @@ test('Schema 8 behält den privaten Kartenentwurf und die bestehende Beamerfreig
       CREATE TABLE sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
       CREATE TABLE scenes(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),draft TEXT NOT NULL DEFAULT '',published TEXT,grid INTEGER NOT NULL DEFAULT 48,black INTEGER NOT NULL DEFAULT 1,invite TEXT,expires INTEGER,sessionExpires INTEGER,session TEXT);
       INSERT INTO campaigns VALUES ('alt','Alte Furt');
-      PRAGMA user_version=8;`)
+      CREATE TABLE characters(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id),name TEXT NOT NULL,hp INTEGER NOT NULL,archetype TEXT NOT NULL DEFAULT '',level INTEGER NOT NULL DEFAULT 1);
+      CREATE TABLE battles(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),state TEXT NOT NULL);
+      PRAGMA user_version=5;`)
+    const fixture=Fastify()
+    sheets(fixture,db)
+    inventory(fixture,db)
+    await fixture.close()
+    expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(8)
     db.prepare('INSERT INTO scenes(campaign,draft,published,grid,black,session,sessionExpires) VALUES (?,?,?,?,?,?,?)')
       .run('alt','Privater Hinterhalt','Freigegebene Furt',73,0,createHash('sha256').update(token).digest('hex'),Date.now()+600000)
   }finally{db.close()}

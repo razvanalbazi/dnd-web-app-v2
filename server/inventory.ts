@@ -1,9 +1,11 @@
+import {equipmentEligibility,equippedProfiles} from './equipment.ts'
+import {validEquipment,type EquipmentProfile} from '../shared/equipment.ts'
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
 
 type Campaign = {campaign:string}
-type TemplateInput = {requestId:string, name:string, description:string}
+type TemplateInput = {requestId:string, name:string, description:string,equipment?:EquipmentProfile}
 type GrantInput = {requestId:string, itemId:string, characterId:string, quantity:number}
 
 function migrate(db:DatabaseSync) {
@@ -59,12 +61,19 @@ function migrate(db:DatabaseSync) {
 }
 
 export function inventoryFor(db:DatabaseSync,characterId:string) {
-  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,SUM(g.quantity) AS quantity,
+  const eligible=equipmentEligibility(db,characterId)
+  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,e.profile,SUM(g.quantity) AS quantity,
     COALESCE((SELECT t.equipped FROM treasury t WHERE t.character=g.character AND t.item=i.id AND t.action='equip' ORDER BY t.rowid DESC LIMIT 1),0) AS equipped
     FROM inventory_changes g JOIN items i ON i.id=g.item AND i.campaign=g.campaign
+    LEFT JOIN item_equipment e ON e.item=i.id AND e.campaign=i.campaign
     LEFT JOIN blueprint_items b ON b.item=i.id AND b.campaign=i.campaign
-    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>({id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1,
-      ...(row.rarity===null?{}:{rarity:String(row.rarity),value:Number(row.value)})}))
+    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>{
+      const profile=row.profile===null?undefined:JSON.parse(String(row.profile)) as EquipmentProfile
+      const qualifies=profile?eligible(profile):false
+      return {id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1,
+      ...(profile?{equipment:profile,eligible:qualifies,active:qualifies&&row.equipped===1}:{}),
+      ...(row.rarity===null?{}:{rarity:String(row.rarity),value:Number(row.value)})}
+    })
 }
 
 const uuid = (value:unknown):value is string => typeof value==='string' &&
@@ -77,28 +86,33 @@ export function inventory(app:FastifyInstance,db:DatabaseSync) {
   const exists=(campaign:string)=>db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign)
   app.get<{Params:Campaign}>(path+'/items',(req,res)=>{
     if(!exists(req.params.campaign))return res.code(404).send()
-    const items=db.prepare(`SELECT i.id,i.name,i.description,b.slug,b.rarity,b.value FROM items i
+    const items=db.prepare(`SELECT i.id,i.name,i.description,b.slug,b.rarity,b.value,e.profile FROM items i
+      LEFT JOIN item_equipment e ON e.campaign=i.campaign AND e.item=i.id
       LEFT JOIN blueprint_items b ON b.campaign=i.campaign AND b.item=i.id
       WHERE i.campaign=? ORDER BY i.name COLLATE NOCASE,i.id`).all(req.params.campaign)
-      .map(({id,name,description,slug,rarity,value})=>slug===null?{id,name,description}:{id,name,description,blueprintId:slug,rarity,value})
+      .map(({id,name,description,slug,rarity,value,profile})=>({id,name,description,
+        ...(slug===null?{}:{blueprintId:slug,rarity,value}),...(profile===null?{}:{equipment:JSON.parse(String(profile))})}))
     return {items}
   })
   app.post<{Params:Campaign,Body:TemplateInput}>(path+'/items',{bodyLimit:8192},(req,res)=>{
     const {campaign}=req.params,b=req.body
     if(!uuid(b?.requestId) || typeof b.name!=='string' || !b.name.trim() || b.name.trim().length>100 ||
-       typeof b.description!=='string' || b.description.length>1000)return res.code(400).send()
+       typeof b.description!=='string' || b.description.length>1000 || (b.equipment!==undefined&&!validEquipment(b.equipment)))return res.code(400).send()
     const name=b.name.trim(),description=b.description.trim()
+    const profile=b.equipment?JSON.stringify({slot:b.equipment.slot,bonus:b.equipment.bonus,minLevel:b.equipment.minLevel,attribute:b.equipment.attribute,minScore:b.equipment.minScore}):null
     db.exec('BEGIN IMMEDIATE')
     try {
       const item=db.prepare(`INSERT INTO items(id,campaign,request,name,description)
         SELECT ?,id,?,?,? FROM campaigns WHERE id=?
         ON CONFLICT(campaign,request) DO NOTHING RETURNING id`)
         .get(randomUUID(),b.requestId,name,description,campaign)
-      const old=item?undefined:db.prepare('SELECT id,name,description FROM items WHERE campaign=? AND request=?').get(campaign,b.requestId)
+      if(item && profile)db.prepare('INSERT INTO item_equipment(campaign,item,profile) VALUES(?,?,?)').run(campaign,item.id,profile)
+      const old=item?undefined:db.prepare(`SELECT i.id,i.name,i.description,e.profile FROM items i
+        LEFT JOIN item_equipment e ON e.item=i.id AND e.campaign=i.campaign WHERE i.campaign=? AND i.request=?`).get(campaign,b.requestId)
       db.exec('COMMIT')
       if(item)return {id:item.id}
       if(!old)return res.code(404).send()
-      return old.name===name && old.description===description?{id:old.id}:res.code(409).send()
+      return old.name===name && old.description===description && old.profile===profile?{id:old.id}:res.code(409).send()
     } catch(error) {
       db.exec('ROLLBACK')
       throw error
@@ -169,6 +183,14 @@ function book(db:DatabaseSync,campaign:string,b:TreasuryInput):number {
   if(character!==null && !db.prepare('SELECT 1 FROM characters WHERE id=? AND campaign=?').get(character,campaign))return 404
   if(item!==null && !db.prepare('SELECT 1 FROM items WHERE id=? AND campaign=?').get(item,campaign))return 404
   if(b.action==='equip' && !db.prepare('SELECT SUM(quantity) FROM inventory_changes WHERE campaign=? AND character=? AND item=? HAVING SUM(quantity)>0').get(campaign,character,item))return 409
+  if(b.action==='equip'&&b.equipped){
+    const row=db.prepare('SELECT profile FROM item_equipment WHERE campaign=? AND item=?').get(campaign,item)
+    if(row){
+      const profile=JSON.parse(String(row.profile)) as EquipmentProfile
+      if(!equipmentEligibility(db,character!)(profile)||
+        equippedProfiles(db,character!).some(other=>other.id!==item&&other.profile.slot===profile.slot))return 409
+    }
+  }
   if((b.action==='gold-give'||b.action==='loot-give') && groupStock(db,campaign,item)<quantity!)return 409
   db.prepare('INSERT INTO treasury(campaign,request,action,character,item,quantity,equipped) VALUES (?,?,?,?,?,?,?)')
     .run(campaign,b.requestId,b.action,character,item,quantity,equipped)

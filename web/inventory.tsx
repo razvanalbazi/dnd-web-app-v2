@@ -1,8 +1,10 @@
-import {ItemCard,type ItemTraits} from './item-card.tsx'
+import {attributes} from '../shared/sheet.ts'
+import type {EquipmentProfile} from '../shared/equipment.ts'
+import {ItemCard,hasItemDetails,type ItemTraits} from './item-card.tsx'
 import {useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Character = {id:string, name:string}
-type Template = {name:string, description:string}
+type Template = {name:string, description:string,equipment?:EquipmentProfile}
 type Item = ItemTraits & Template & {id:string}
 type Grant = {characterId:string, itemId:string, quantity:number}
 type Request<T> = T & {requestId:string}
@@ -87,11 +89,17 @@ function TemplateForm({campaign,onCreated}:{campaign:string,onCreated:(item:Item
   const request=useRequest<Template>(campaign,'items')
   const [name,setName]=useState(request.pending?.name??'')
   const [description,setDescription]=useState(request.pending?.description??'')
+  const [kind,setKind]=useState(request.pending?.equipment?.slot==='hand'?'weapon':request.pending?.equipment?'armor':'')
+  const [attribute,setAttribute]=useState(request.pending?.equipment?.attribute??'')
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault()
-    const template={name:name.trim(),description:description.trim()}
+    const form=e.currentTarget,data=new FormData(form)
+    const equipment:EquipmentProfile|undefined=kind?{slot:kind==='weapon'?'hand':'body',bonus:Number(data.get('bonus')),minLevel:Number(data.get('minLevel')),
+      ...(attribute?{attribute:attribute as typeof attributes[number],minScore:Number(data.get('minScore'))}:{})}:undefined
+    const template={name:name.trim(),description:description.trim(),...(equipment?{equipment}:{})}
     await request.submit(template,(sent,id)=>{
-      onCreated({id:id!,name:sent.name,description:sent.description})
+      onCreated({id:id!,name:sent.name,description:sent.description,...(sent.equipment?{equipment:sent.equipment}:{})})
+      setKind('');setAttribute('');form.reset()
       setName('')
       setDescription('')
     })
@@ -101,6 +109,11 @@ function TemplateForm({campaign,onCreated}:{campaign:string,onCreated:(item:Item
     <fieldset disabled={!!request.pending||request.busy}>
       <label>Gegenstandsname<input name="name" required maxLength={100} value={name} onChange={e=>setName(e.target.value)}/></label>
       <label>Beschreibung der Vorlage<textarea name="description" rows={2} maxLength={1000} value={description} onChange={e=>setDescription(e.target.value)}/></label>
+      <label>Ausrüstungsart<select value={kind} onChange={e=>setKind(e.target.value)}><option value="">Allgemeiner Gegenstand</option><option value="weapon">Waffe · Hand</option><option value="armor">Rüstung · Körper</option></select></label>
+      {kind&&<><label>{kind==='weapon'?'Waffenbonus':'Rüstungsbonus'}<input name="bonus" type="number" required min={0} max={5} defaultValue={request.pending?.equipment?.bonus??0}/></label>
+      <label>Mindeststufe<input name="minLevel" type="number" required min={1} max={20} defaultValue={request.pending?.equipment?.minLevel??1}/></label>
+      <label>Vorausgesetztes Attribut<select value={attribute} onChange={e=>setAttribute(e.target.value as typeof attribute)}><option value="">Keines</option>{attributes.map(a=><option key={a}>{a}</option>)}</select></label>
+      {attribute&&<label>Mindestattributwert<input name="minScore" type="number" required min={1} max={30} defaultValue={request.pending?.equipment?.minScore??1}/></label>}</>}
     </fieldset>
     <button disabled={request.busy}>{request.pending?'Vorlage erneut bestätigen':'Vorlage speichern'}</button>
     <p role="status">{request.message}</p>
@@ -130,7 +143,7 @@ function GrantForm({campaign,items,characters,onGranted}:{campaign:string,items:
         {!items.length&&<option value="">Zuerst eine Vorlage anlegen</option>}
         {items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
-      {selected?.rarity&&selected.value!==undefined?<ItemCard key={selected.id} item={selected}/>:selected?.description&&<p className="inventory-description">{selected.description}</p>}
+      {selected&&hasItemDetails(selected)?<ItemCard key={selected.id} item={selected}/>:selected?.description&&<p className="inventory-description">{selected.description}</p>}
       <div className="inventory-recipient">
         <label>Empfänger<select required name="characterId" value={request.pending?.characterId??recipient?.id??''} onChange={e=>setCharacterId(e.target.value)}>
           {!characters.length&&<option value="">Zuerst einen Charakter anlegen</option>}
@@ -211,13 +224,17 @@ function EquipmentForm({campaign,stock,reload}:{campaign:string,stock:Treasury,r
       {stock.characters.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
     </select></label>
     {character&&<><p>Gold: {character.gold}</p>
-      {character.inventory.length?<ul className="inventory-stacks">{character.inventory.map(item=><li key={item.id}>
-        {item.rarity&&item.value!==undefined?<ItemCard item={item}/>:<div><strong>{item.name}</strong><small>Menge {item.quantity}{item.equipped?' · Ausgerüstet':''}</small></div>}
-        <button type="button" disabled={!!request.pending||request.busy} aria-label={item.name+(item.equipped?' ablegen':' ausrüsten')}
+      {character.inventory.length?<ul className="inventory-stacks">{character.inventory.map(item=>{
+        const occupied=item.equipment&&character.inventory.find(other=>other.equipped&&other.id!==item.id&&other.equipment?.slot===item.equipment?.slot)
+        const blocked=item.equipped?'':item.eligible===false?'Voraussetzungen nicht erfüllt.':occupied?'Slot belegt durch '+occupied.name+'.':''
+        return <li key={item.id}>
+        {hasItemDetails(item)?<ItemCard item={item}/>:<div><strong>{item.name}</strong><small>Menge {item.quantity}{item.equipped?' · Ausgerüstet':''}</small></div>}
+        <button type="button" disabled={!!request.pending||request.busy||!!blocked} aria-label={item.name+(item.equipped?' ablegen':' ausrüsten')}
           onClick={()=>request.submit({action:'equip',itemId:item.id,characterId:character.id,equipped:!item.equipped},reload)}>
           {item.equipped?'Ablegen':'Ausrüsten'}
         </button>
-      </li>)}</ul>:<p>Keine Gegenstände im Inventar.</p>}</>}
+        {blocked&&<small>{blocked}</small>}
+      </li>})}</ul>:<p>Keine Gegenstände im Inventar.</p>}</>}
     {request.pending&&<button type="button" disabled={request.busy} onClick={()=>request.submit(request.pending!,reload)}>Ausrüstung erneut bestätigen</button>}
     <p role="status">{request.message}</p>
   </section>

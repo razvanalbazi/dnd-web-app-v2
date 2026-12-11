@@ -31,7 +31,8 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const unused=await(await post(prefix+'/invite',{})).json()
   const screen=await(await post(prefix+'/projection',{action:'invite'})).json()
   await post('/api/display/join',screen)
-  const {id:itemId}=await(await post(prefix+'/items',{requestId:crypto.randomUUID(),name:'Messinglaterne',description:'Eine kleine Reiselaterne.'})).json()
+  const lampProfile={slot:'hand',bonus:1,minLevel:1,attribute:'Weisheit',minScore:10}
+  const {id:itemId}=await(await post(prefix+'/items',{requestId:crypto.randomUUID(),name:'Messinglaterne',description:'Eine kleine Reiselaterne.',equipment:lampProfile})).json()
   const grant={requestId:crypto.randomUUID(),itemId,characterId:detail.characters[0].id,quantity:2}
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const characterId=grant.characterId
@@ -116,6 +117,7 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const restoredSheet=await(await request.get(origin+'/api/player')).json()
   expect(restoredSheet.details).toEqual(beforeBackup.details)
+  expect(restoredSheet.inventory.find((item:{id:string})=>item.id===itemId)).toMatchObject({equipped:true,equipment:lampProfile})
   expect(restoredSheet).toMatchObject({handout})
   expect((await(await request.get(url+'/projection')).json()).layers).toMatchObject({asset,liveAsset:asset,mask:0})
   expect((await request.get(url+'/map/'+asset)).headers()['content-type']).toContain('image/png')
