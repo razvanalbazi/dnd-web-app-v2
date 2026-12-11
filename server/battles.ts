@@ -1,3 +1,4 @@
+import {classArmorFor} from './class-profiles.ts'
 import {combatGear} from './equipment.ts'
 import {attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
@@ -15,7 +16,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
  CREATE TABLE battle_requests(campaign TEXT NOT NULL,request TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(campaign,request));
  PRAGMA user_version=4;COMMIT;`)
  const url='/api/dm/campaigns/:campaign/battle'
- const withGear=(b:Battle|null)=>b?{...b,fighters:b.fighters.map(f=>({...f,...combatGear(db,f)}))}:null
+ const withGear=(b:Battle|null)=>b?{...b,fighters:b.fighters.map(f=>({...f,...combatGear(db,f),...classArmorFor(db,f)}))}:null
  const read=(id:string):Battle|null=>{const row=db.prepare('SELECT state FROM battles WHERE campaign=?').get(id);return row?JSON.parse(String(row.state)):null}
  app.get<{Params:{campaign:string}}>(url,(req)=>({battle:withGear(read(req.params.campaign)),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
  app.post<{Params:{campaign:string},Body:Input}>(url,{bodyLimit:32768},(req,res)=>{
@@ -80,7 +81,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
      case 'attack':{
       if(!target||target.id===actor.id||!integer(b.roll,1,20)||!integer(b.modifier,-20,20))throw new RangeError()
       const modifier=b.modifier+combatGear(db,actor).equipmentAttack
-      const hit=attackHits(b.roll,modifier,effectiveArmor({...target,...combatGear(db,target)}))
+      const hit=attackHits(b.roll,modifier,effectiveArmor({...target,...combatGear(db,target),...classArmorFor(db,target)}))
       battle.playerAttack={actor:actor.id,target:target.id,hit,origin:'dm'}
       battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+modifier+' = '+(b.roll+modifier)+(hit?' · Treffer':' · verfehlt'));break
      }

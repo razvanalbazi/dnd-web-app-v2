@@ -27,6 +27,15 @@ V0.1-Abnahme: Der DM kann mit zwei selbst erstellten Charakteren und einem Gegne
 - V1.1: Eldrath als eigenes Kampagnenpaket mit eigenen Regelprofilen, vollständiger Story und Balancing; aktuelle autorisierte Inhalte prüfen.
 - V1.2+: Animationen, Ambient/Audio-Mixer, Komfortfunktionen. Keine digitale Figurenerfassung oder digitalen Würfel.
 
+## Nachweise für V1.0
+
+| Anforderung | Implementierter Prüfumfang | Offen |
+| --- | --- | --- |
+| Klassen und Charakterentwicklung | Je Klassen- und Spezialisierungsvorlage ein Rüstungsmerkmal mit Stufenschwelle. Aktive Boni wirken im Spielerbogen und bei Angriffen auf die Figur. Kampagnengrenzen, Stufenkorrektur und Wiederholung in `tests/class-profiles.spec.ts`, Sicherung in `tests/restart.spec.ts`. | Weitere Merkmalstypen und Entwicklungsschritte |
+| Kampf, Fähigkeiten und Effekte | Angriffszauber, gemeinsame Vorräte, Ziel-RK-Zustand und eine Bossphase. Siehe `tests/spell-attack.spec.ts`, `tests/resource-pools.spec.ts`, `tests/condition-armor.spec.ts` und `tests/boss-phase.spec.ts`. | Heil- und Rettungswurfzauber, weitere Effekte und mehrstufige Bosse |
+| Gegenstände und Pakete | Inventar, Händler, zwei Ausrüstungsplätze und versionierte Gegenstands- und Rezeptvorlagen | Weitere Slots, Effekte, Artwork und verknüpfte Kampagneninhalte mit Medien |
+| Spielabend und Projektion | V0.9-Demo mit vier und fünf Browser-Spielern, geschützte Projektion und Restore | Kontextansichten, Zoom und Drehung, Geräteprüfung und PO-Freigabe |
+
 ## Produktabgleich V0.2–V0.6
 
 | Bereich | Geprüfter Grundumfang | Offenes Produktziel |

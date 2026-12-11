@@ -2,7 +2,7 @@ import {effectiveArmor,type BossPhase,type ConditionArmor} from '../shared/comba
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
+type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {
   fighters:Fighter[]
   turn:number
@@ -197,7 +197,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
                   title={fighter.hp+' LP · Begegnungsbeginn: '+fighter.startingHp+' LP'}/>}
               </span>
             </button>
-            {(!!fighter.equipmentAttack||!!fighter.equipmentArmor)&&<small>Waffenbonus +{fighter.equipmentAttack??0} · RK gesamt {effectiveArmor(fighter)}</small>}
+            {(!!fighter.equipmentAttack||!!fighter.equipmentArmor||!!fighter.classArmor)&&<small>Waffenbonus +{fighter.equipmentAttack??0} · RK gesamt {effectiveArmor(fighter)}</small>}
             {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.map(label=>{
               const delta=fighter.conditionArmor?.find(effect=>effect.name===label)?.delta
               return delta?label+' (RK '+(delta>0?'+':'')+delta+')':label

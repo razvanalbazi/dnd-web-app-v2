@@ -1,7 +1,17 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 
+import type {ClassFeatureStatus} from '../shared/combat.js'
+
+export function ClassFeatureList({features}:{features:ClassFeatureStatus[]}){
+ return <ul>{features.map(feature=><li key={feature.scope}>
+  <strong>{feature.name}</strong> · {feature.scope==='class'?'Klasse':'Spezialisierung'} · RK +{feature.armor}
+  {' · '}{feature.active?'Aktiv':'Ab Stufe '+feature.level}
+ </li>)}</ul>
+}
+
+const scopes=[{id:'class',label:'Klassenmerkmal'},{id:'specialization',label:'Spezialisierungsmerkmal'}] as const
 type Template={id:string,name:string,specialization:string}
-type Hero={id:string,name:string,classProfile:Template|null}
+type Hero={id:string,name:string,classProfile:Template|null,classFeatures:ClassFeatureStatus[]}
 
 function useSubmission(){
  const ticket=useRef<{payload:string,requestId:string}|undefined>(undefined)
@@ -31,7 +41,7 @@ function Assignment({hero,templates,base,refresh}:{hero:Hero,templates:Template[
  return <form className="dm-editor" onSubmit={save}><label>Klassenvorlage für {hero.name}
   <select key={hero.classProfile?.id??''} name="profile" defaultValue={hero.classProfile?.id??''}>
    <option value="">Keine Vorlage</option>{templates.map(p=><option key={p.id} value={p.id}>{[p.name,p.specialization].filter(Boolean).join(' · ')}</option>)}
-  </select></label><button disabled={action.busy}>Klassenprofil speichern</button><span role="status">{action.message}</span></form>
+  </select></label><button disabled={action.busy}>Klassenprofil speichern</button><span role="status">{action.message}</span>{hero.classFeatures.length>0&&<ClassFeatureList features={hero.classFeatures}/>}</form>
 }
 export function ClassProfiles({base,heroes,refresh}:{base:string,heroes:Hero[],refresh:()=>Promise<void>}){
  const [templates,setTemplates]=useState<Template[]>(),[error,setError]=useState('')
@@ -49,12 +59,23 @@ export function ClassProfiles({base,heroes,refresh}:{base:string,heroes:Hero[],r
  async function create(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   const form=event.currentTarget,data=new FormData(form)
-  await action.submit(base+'/class-profiles',{name:String(data.get('name')),specialization:String(data.get('specialization'))},async()=>{await load();form.reset()})
+  const features=Object.fromEntries(scopes.flatMap(({id})=>{
+   const name=String(data.get(id+'Name')).trim()
+   return name?[[id,{name,level:Number(data.get(id+'Level')),armor:Number(data.get(id+'Armor'))}]]:[]
+  }))
+  await action.submit(base+'/class-profiles',{name:String(data.get('name')),specialization:String(data.get('specialization')),features},async()=>{await load();form.reset()})
  }
  return <div><h4>Klassenprofile</h4>
   <form className="dm-editor" onSubmit={create}>
    <label>Klassenname<input name="name" required maxLength={80}/></label>
    <label>Spezialisierung<input name="specialization" maxLength={80}/></label>
+   <details><summary>Rüstungsmerkmale konfigurieren</summary>
+   {scopes.map(({id,label})=><fieldset key={id}><legend>{label}</legend>
+    <label>{label} · Name<input name={id+'Name'} maxLength={80}/></label>
+    <label>{label} · ab Stufe<input type="number" name={id+'Level'} min={1} max={20} defaultValue={1} required/></label>
+    <label>{label} · RK-Bonus<input type="number" name={id+'Armor'} min={1} max={5} defaultValue={1} required/></label>
+   </fieldset>)}
+   </details>
    <button disabled={action.busy}>Klassenvorlage anlegen</button><span role="status">{action.message}</span>
   </form>
   {error&&<p role="alert">{error} <button onClick={()=>load().catch(()=>setError('Vorlagen konnten nicht geladen werden.'))}>Erneut laden</button></p>}

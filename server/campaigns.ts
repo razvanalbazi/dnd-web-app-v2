@@ -1,5 +1,5 @@
 import {publishedQuests} from './quests.ts'
-import {profileFor} from './class-profiles.ts'
+import {classFeaturesFor,profileFor} from './class-profiles.ts'
 import {readPublished} from './handouts.ts'
 import {goldFor,inventoryFor} from './inventory.ts'
 import {loadDetails} from './sheets.ts'
@@ -31,7 +31,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const id=req.params.campaign
     const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
     if(!campaign)return res.code(404).send()
-    return {...campaign,...(db.prepare('SELECT 1 FROM ferry_demos WHERE campaign=?').get(id)?{demo:true}:{}),characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=? ORDER BY rowid').all(id).map(row=>({...row,classProfile:profileFor(db,id,String(row.id))??null,details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
+    return {...campaign,...(db.prepare('SELECT 1 FROM ferry_demos WHERE campaign=?').get(id)?{demo:true}:{}),characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=? ORDER BY rowid').all(id).map(row=>({...row,classProfile:profileFor(db,id,String(row.id))??null,classFeatures:classFeaturesFor(db,String(row.id)),details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
   })
   app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
     if(!name(req.body?.name))return res.code(400).send()
@@ -89,6 +89,6 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     if(!row)return res.code(401).send()
     const {characterId,campaignId,...sheet}=row
     const profile=characterId?profileFor(db,String(campaignId),String(characterId)):undefined
-    return {...sheet,characterId,quests:characterId?publishedQuests(db,String(campaignId)):[],classProfile:profile?{name:profile.name,specialization:profile.specialization}:null,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
+    return {...sheet,characterId,quests:characterId?publishedQuests(db,String(campaignId)):[],classFeatures:characterId?classFeaturesFor(db,String(characterId)):[],classProfile:profile?{name:profile.name,specialization:profile.specialization}:null,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
   })
 }

@@ -15,7 +15,8 @@ import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Profile = {archetype:string,level:number}
-type Hero=Named & Profile & {hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
+import type {ClassFeatureStatus} from '../shared/combat.js'
+type Hero=Named & Profile & {classFeatures:ClassFeatureStatus[],hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
 type Campaign=Named & {demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})

@@ -8,9 +8,10 @@ export function enterBossPhaseAfterDamage(target:{name:string,hp:number,bossPhas
   phase.triggered=true
   log.push(target.name+' · Bossphase aktiviert: '+phase.name+' ('+target.hp+' LP)')
 }
+export type ClassFeatureStatus={name:string,level:number,armor:number,scope:'class'|'specialization',active:boolean}
 export type ConditionArmor={name:string,delta:number}
-export function effectiveArmor(target:{armor:number,bossPhase?:BossPhase,equipmentArmor?:number,conditionArmor?:ConditionArmor[]}):number{
-  return (target.conditionArmor??[]).reduce((armor,effect)=>armor+effect.delta,target.armor+(target.equipmentArmor??0)+(target.bossPhase?.active?target.bossPhase.armorDelta:0))
+export function effectiveArmor(target:{armor:number,bossPhase?:BossPhase,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[]}):number{
+  return (target.conditionArmor??[]).reduce((armor,effect)=>armor+effect.delta,target.armor+(target.equipmentArmor??0)+(target.classArmor??0)+(target.bossPhase?.active?target.bossPhase.armorDelta:0))
 }
 
 export function attackHits(roll:number, modifier:number, armor:number):boolean {
