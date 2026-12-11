@@ -2,10 +2,10 @@ import {resourceFor,spendAbility} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { FastifyInstance } from 'fastify'
-import { attackHits } from '../shared/combat.ts'
+import { attackHits,effectiveArmor,type ConditionArmor } from '../shared/combat.ts'
 import { loadDetails } from './sheets.ts'
 
-type Fighter = {id:string, name:string, hp:number, armor:number, hero:boolean}
+type Fighter = {id:string, name:string, hp:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
 type PlayerAttack = {actor:string, target:string, hit:boolean, origin:'dm'|'player'}
 type Battle = {
   revision:number, turn:number, fighters:Fighter[], pending:string|null,
@@ -94,7 +94,7 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
       db.prepare('UPDATE character_details SET contents=? WHERE character=?').run(JSON.stringify(sheet),who.character)
     }
     const modifier=Math.floor((sheet.scores.Stärke-10)/2)+attackBonus,roll=body.roll!
-    const hit=attackHits(roll,modifier,target.armor)
+    const hit=attackHits(roll,modifier,effectiveArmor(target))
     battle.playerAttack={actor:actor.id,target:target.id,origin:'player',hit}
     battle.pending=hit?target.id:null
     battle.log.push(actor.name+' → '+target.name+' · '+move+': '+roll+' + '+modifier+' = '+(roll+modifier)+(hit?' · Treffer':' · verfehlt'))

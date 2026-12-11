@@ -1,7 +1,8 @@
+import {effectiveArmor,type ConditionArmor} from '../shared/combat.js'
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {hp:number, initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
+type Fighter = Hero & {hp:number, armor:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {
   fighters:Fighter[]
   turn:number
@@ -88,6 +89,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
       heroes:data.getAll('hero'), heroPortraits:data.getAll('heroPortrait').map(value=>value||null), initiatives:[...data.getAll('initiative').map(Number),...enemies.map(e=>e.initiative)], enemies, enemy:data.get('enemy'),
       hp:number('hp'), armor:number('armor'), target:data.get('target'), roll:number('roll'),
       modifier:number('modifier'), amount:number('amount'), reason:data.get('reason'), condition:data.get('condition'),
+      ...(action==='condition-add'?{armorDelta:number('armorDelta')}:{}),
       ...(action==='player-actions'?{enabled:!battle?.playerActionsEnabled}:{})
     }
     setBusy(true)
@@ -181,7 +183,10 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
                   title={fighter.hp+' LP · Begegnungsbeginn: '+fighter.startingHp+' LP'}/>}
               </span>
             </button>
-            {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.join(' · ')}</p>}
+            {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.map(label=>{
+              const delta=fighter.conditionArmor?.find(effect=>effect.name===label)?.delta
+              return delta?label+' (RK '+(delta>0?'+':'')+delta+')':label
+            }).join(' · ')}{fighter.conditionArmor?.length?' · RK gesamt '+effectiveArmor(fighter):''}</p>}
           </li>
         })}</ul>
       </section>
@@ -210,7 +215,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
       <div className="dm-battle-footer">
         <details><summary>Zustände</summary>
           <form onSubmit={submit}><label>Teilnehmer<select aria-label="Teilnehmer für Zustand" name="target">{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-          <label>Zustandsname<input required name="condition" maxLength={48}/></label><button disabled={busy} value="condition-add">Zustand hinzufügen</button></form>
+          <label>Zustandsname<input required name="condition" maxLength={48}/></label><NumberField label="Rüstungsklassenänderung" name="armorDelta" value={0} min={-5} max={5}/><button disabled={busy} value="condition-add">Zustand hinzufügen</button></form>
           {battle.fighters.flatMap(f=>(f.conditions??[]).map(label=><form key={f.id+label} onSubmit={submit}><input type="hidden" name="target" value={f.id}/><input type="hidden" name="condition" value={label}/><button disabled={busy} value="condition-remove">{label} bei {f.name} entfernen</button></form>))}
         </details>
         <details><summary>DM-Korrektur</summary><form onSubmit={submit}>

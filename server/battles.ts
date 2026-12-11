@@ -1,11 +1,11 @@
-import {attackHits} from '../shared/combat.ts'
+import {attackHits,effectiveArmor,type ConditionArmor} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 type EnemyInput={name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
-type Fighter={startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[]}
+type Fighter={startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
 type Battle={acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
-type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string}
+type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
 export function battles(app:FastifyInstance,db:DatabaseSync){
  if(db.prepare('PRAGMA user_version').get()?.user_version===3)db.exec(`BEGIN;
@@ -72,7 +72,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       break
      case 'attack':{
       if(!target||target.id===actor.id||!integer(b.roll,1,20)||!integer(b.modifier,-20,20))throw new RangeError()
-      const hit=attackHits(b.roll,b.modifier,target.armor)
+      const hit=attackHits(b.roll,b.modifier,effectiveArmor(target))
       battle.playerAttack={actor:actor.id,target:target.id,hit,origin:'dm'}
       battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+b.modifier+' = '+(b.roll+b.modifier)+(hit?' · Treffer':' · verfehlt'));break
      }
@@ -85,11 +85,18 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       const index=conditions.findIndex(value=>value.toLocaleLowerCase('de')===label.toLocaleLowerCase('de'))
       if(b.action==='condition-add'){
        if(index>=0 || conditions.length>=8) throw new RangeError()
+       const delta=b.armorDelta===undefined?0:b.armorDelta
+       if(!integer(delta,-5,5))throw new RangeError()
        target.conditions=[...conditions,label]
-       battle.log.push(target.name+' · Zustand hinzugefügt: '+label)
+       if(delta!==0)target.conditionArmor=[...(target.conditionArmor??[]),{name:label,delta}]
+       battle.log.push(target.name+' · Zustand hinzugefügt: '+label+(delta?' (RK '+(delta>0?'+':'')+delta+')':''))
       }else{
        if(index<0) throw new RangeError()
        target.conditions=conditions.filter((_,i)=>i!==index)
+       if(target.conditionArmor){
+        target.conditionArmor=target.conditionArmor.filter(effect=>effect.name!==conditions[index])
+        if(!target.conditionArmor.length)delete target.conditionArmor
+       }
        battle.log.push(target.name+' · Zustand entfernt: '+conditions[index])
       }
       break
