@@ -21,6 +21,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const prefix='/api/dm/campaigns/'+id
   const profileOrder={name:'Wegkundige',specialization:'Passwacht',requestId:crypto.randomUUID()}
   const {id:profileId}=await(await post(prefix+'/class-profiles',profileOrder)).json()
+  const journalOrder={requestId:crypto.randomUUID(),title:'Erste Überfahrt',text:'Eine synthetische Reiseetappe.'}
+  const journalReceipt=await(await post(prefix+'/chronicle',journalOrder)).json()
+  expect(journalReceipt.id).toEqual(expect.any(String))
   const questOrder={action:'create',requestId:crypto.randomUUID(),title:'Flussfahrt',text:'Die Furt ansehen.',status:'open'}
   const {id:questId}=await(await post(prefix+'/quests',questOrder)).json()
   const releaseQuest={action:'publish',id:questId,revision:1,requestId:crypto.randomUUID()}
@@ -119,6 +122,11 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect(await(await post(prefix+'/class-profiles',profileOrder)).json()).toEqual({id:profileId})
   expect((await post(classRoute,assignment)).status()).toBe(204)
   expect(await(await post(prefix+'/npcs',npcOrder)).json()).toEqual(npcReceipt)
+  expect(await(await post(prefix+'/chronicle',journalOrder)).json()).toEqual(journalReceipt)
+  const restoredJournal=await(await request.get(url+'/chronicle')).json()
+  expect(restoredJournal.entries).toMatchObject([{id:journalReceipt.id,title:journalOrder.title,text:journalOrder.text}])
+  const restoredIndex=await(await request.get(url+'/compendium?q=Flussfahrt&type=quest')).json()
+  expect(restoredIndex.results).toMatchObject([{id:questId,label:'Flussfahrt',type:'quest'}])
   const restoredDirectory=await(await request.get(url+'/npcs')).json()
   expect(restoredDirectory.npcs).toEqual([{id:npcReceipt.id,name:'Ira',role:'Lotsin',note:npcOrder.note,revision:1}])
   const renewed=await(await post(prefix+'/members/'+detail.members[0].id+'/reinvite',{})).json()

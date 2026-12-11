@@ -1,3 +1,4 @@
+import {CampaignBook} from './campaign-book.js'
 import {QuestEditor} from './quests.js'
 import {Npcs} from './npcs.js'
 import {ClassProfiles} from './class-profiles.js'
@@ -81,6 +82,8 @@ export function Campaigns(){
   {id:'dm-npcs',label:'NSC-Verzeichnis',symbol:'♧'},
   {id:'dm-quests',label:'Quests',symbol:'◇'},
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
+  {id:'dm-chronicle',label:'Chronik',symbol:'▤'},
+  {id:'dm-compendium',label:'Kompendium',symbol:'◇'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
   {id:'dm-library',label:'Kampagnen',symbol:'▤'},
   {id:'dm-content-studio',label:'Content Studio',symbol:'✧'}
@@ -125,6 +128,7 @@ export function Campaigns(){
     <HandoutEditor id={active.id}/>
     <Inventory id={active.id} characters={active.characters}/>
     <MerchantShop id={active.id}/>
+    <CampaignBook key={active.id} id={active.id}/>
     <section id="dm-access" className="dm-admin-section"><h3>Spielerzugänge</h3>
      <div className="dm-controls"><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>
       <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button></div>

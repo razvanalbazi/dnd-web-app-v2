@@ -71,3 +71,9 @@ Eine V2-Datei darf bis zu 256 KiB, 512 Gegenstände und 1.024 Rezepte enthalten.
 Zum Import eine lokale Vorlagendatei auswählen, die Vorschau prüfen und einen Namen für die **neue** Kampagne eingeben. Die neue Kampagne erhält eigene Gegenstandsvorlagen und Rezepte. Der Name wird nur lokal gespeichert. Beim erneuten Export einer so angelegten Kampagne wird ihr ursprünglicher Bauplan verwendet.
 
 Die Vorlage dient als wiederverwendbarer Startpunkt. Für die Wiederherstellung eines laufenden Spielstands mit Figuren, Inventaren, Käufen und privaten Entwürfen ist die SQLite-Sicherung im Abschnitt zu Backup und Wiederherstellung vorgesehen.
+
+## Kampagnenbuch im DM Studio
+
+Im NSC-Verzeichnis verwaltet die Spielleitung Name, Rolle und private Notizen je Kampagne. Unter Quests bleiben Entwürfe im DM Studio. Eine veröffentlichte Fassung erscheint bei zugewiesenen Spielern der Kampagne. Spätere Änderungen an Text oder Status werden mit einer erneuten Freigabe sichtbar.
+
+Die Chronik hält Einträge der Spielleitung mit Serverzeit fest. Das Kompendium durchsucht Gegenstände, Klassenprofile, NSCs und Quests der gewählten Kampagne. Mit „Nachschlagen“ öffnet der DM die Details aus der jeweiligen Quelle.
