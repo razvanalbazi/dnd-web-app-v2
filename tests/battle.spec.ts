@@ -3,7 +3,8 @@ import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 test('Physische Würfe, Schaden, Zug und protokollierte Korrektur',async({page,browser})=>{
  await page.goto('/dm');await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'));await page.getByRole('button',{name:'Anmelden'}).click()
- const origin=new URL(page.url()).origin
+ await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin
  const post=(url:string,data:object)=>page.request.post(url,{headers:{origin},data})
  const {id}=await(await post('/api/dm/campaigns',{name:'Arena'})).json(),url='/api/dm/campaigns/'+id
  for(const name of ['Nora','Sven'])await post(url+'/characters',{name,hp:18})

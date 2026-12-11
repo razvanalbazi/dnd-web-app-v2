@@ -6,6 +6,7 @@ test('Ein Tisch mit DM, fünf Spielern und Beamer',async({page,browser})=>{
  try{
   await page.goto('/dm');await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
   await page.getByRole('button',{name:'Anmelden'}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
   const origin=new URL(page.url()).origin
   const post=(url:string,data:object)=>page.request.post(url,{headers:{origin},data})
   const {id}=await(await post('/api/dm/campaigns',{name:'Fünfergruppe'})).json()
