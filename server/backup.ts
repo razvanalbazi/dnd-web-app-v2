@@ -11,7 +11,7 @@ if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert be
 const original=new DatabaseSync(input,{readOnly:true})
 function verify(db:DatabaseSync){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  if(version>=6)db.prepare('SELECT character,contents FROM character_details LIMIT 0').all()
  if(version>=7){
@@ -19,6 +19,7 @@ function verify(db:DatabaseSync){
   db.prepare('SELECT campaign,request,character,item,quantity FROM inventory_grants LIMIT 0').all()
  }
  if(version>=8)db.prepare('SELECT campaign,request,action,character,item,quantity,equipped FROM treasury LIMIT 0').all()
+ if(version>=9)db.prepare('SELECT draft,mode,atmosphere,published,published_mode,grid,black FROM scenes LIMIT 0').all()
  for(const table of ['campaigns','characters','members','sessions','scenes','battles','battle_history','battle_requests'])if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))throw Error('Unvollständige Sicherung.')
  if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Ungültige Datenverweise.')
 }

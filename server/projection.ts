@@ -3,40 +3,76 @@ import type {DatabaseSync} from 'node:sqlite'
 import type {ServerResponse} from 'node:http'
 import {randomBytes,createHash} from 'node:crypto'
 
+type Mode = 'map'|'atmosphere'
+const validMode = (value:unknown):value is Mode => value==='map'||value==='atmosphere'
+
+export function migrateProjectionModes(db:DatabaseSync){
+ if(db.prepare('PRAGMA user_version').get()?.user_version!==8)return
+ db.exec('BEGIN IMMEDIATE')
+ try{
+  if(db.prepare('PRAGMA user_version').get()?.user_version===8)db.exec(`
+    ALTER TABLE scenes ADD COLUMN mode TEXT NOT NULL DEFAULT 'map' CHECK(mode IN ('map','atmosphere'));
+    ALTER TABLE scenes ADD COLUMN atmosphere TEXT NOT NULL DEFAULT '';
+    ALTER TABLE scenes ADD COLUMN published_mode TEXT CHECK(published_mode IN ('map','atmosphere'));
+    UPDATE scenes SET published_mode='map' WHERE published IS NOT NULL;
+    PRAGMA user_version=9;`)
+  db.exec('COMMIT')
+ }catch(error){db.exec('ROLLBACK');throw error}
+}
+
 export function projection(app:FastifyInstance,db:DatabaseSync){
  if(db.prepare('PRAGMA user_version').get()?.user_version===2)db.exec(`BEGIN;
  CREATE TABLE scenes(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),draft TEXT NOT NULL DEFAULT '',published TEXT,grid INTEGER NOT NULL DEFAULT 48,black INTEGER NOT NULL DEFAULT 1,invite TEXT,expires INTEGER,sessionExpires INTEGER,session TEXT);
  PRAGMA user_version=3;COMMIT;`)
  const secret=()=>randomBytes(32).toString('base64url'),hash=(v:string)=>createHash('sha256').update(v).digest('hex')
  const listeners=new Map<ServerResponse,string>()
- const snapshot=(id:string)=>{const state=db.prepare('SELECT published,grid,black FROM scenes WHERE campaign=?').get(id);return state?.black?{black:true}:state}
+ const snapshot=(id:string)=>{
+  const row=db.prepare('SELECT published,published_mode AS mode,grid,black FROM scenes WHERE campaign=?').get(id)
+  if(!row||row.black||!row.published||!validMode(row.mode))return {black:true}
+  return row.mode==='map'?{published:row.published,mode:row.mode,grid:row.grid,black:0}
+    :{published:row.published,mode:row.mode,black:0}
+ }
  const send=(id:string)=>{for(const [stream,campaign] of listeners)if(id===campaign)stream.write('data: '+JSON.stringify(snapshot(id))+'\n\n')}
  const endpoint='/api/dm/campaigns/:campaign/projection'
- type Route={Params:{campaign:string},Body:{action:string,title:string,grid:number,expectedGrid?:number}}
+ type Route={Params:{campaign:string},Body:{action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
  app.get<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
-  return db.prepare('SELECT draft,published,grid,black FROM scenes WHERE campaign=?').get(id)??{draft:'',published:null,grid:48,black:1}
+  const row=db.prepare('SELECT mode,draft,atmosphere,published,published_mode AS publishedMode,grid,black FROM scenes WHERE campaign=?').get(id)
+  const mode=row?.mode==='atmosphere'?'atmosphere':'map'
+  const drafts={map:row?.draft??'',atmosphere:row?.atmosphere??''}
+  return {draft:drafts[mode],mode,drafts,published:row?.published??null,publishedMode:row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
  })
  app.post<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
   db.prepare('INSERT OR IGNORE INTO scenes(campaign) VALUES (?)').run(id)
   const body=req.body
+  if(body?.mode!==undefined&&!validMode(body.mode))return res.code(400).send()
+  const mode=body?.mode??'map'
+  const column=mode==='map'?'draft':'atmosphere'
   switch(body?.action){
+   case 'mode':
+    if(!validMode(body.mode))return res.code(400).send()
+    db.prepare('UPDATE scenes SET mode=? WHERE campaign=?').run(body.mode,id)
+    return res.code(204).send()
    case 'draft':
     if(typeof body.title!=='string'||!body.title.trim()||body.title.length>100)return res.code(400).send()
-    db.prepare('UPDATE scenes SET draft=? WHERE campaign=?').run(body.title.trim(),id);break
+    if(!db.prepare(`UPDATE scenes SET ${column}=? WHERE campaign=? AND mode=?`).run(body.title.trim(),id,mode).changes)return res.code(409).send()
+    return res.code(204).send()
    case 'publish':
-    if(typeof body.title!=='string'||!db.prepare("UPDATE scenes SET published=draft,black=0 WHERE campaign=? AND draft=? AND draft<>''").run(id,body.title.trim()).changes)return res.code(409).send()
+    if(typeof body.title!=='string'||!db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0
+      WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,id,mode,body.title.trim()).changes)return res.code(409).send()
     break
    case 'black':db.prepare('UPDATE scenes SET black=1 WHERE campaign=?').run(id);break
    case 'grid':
+    if(mode!=='map')return res.code(400).send()
     if(!Number.isInteger(body.grid)||body.grid<8||body.grid>240)return res.code(400).send()
     if(body.expectedGrid!==undefined){
      if(!Number.isInteger(body.expectedGrid)||body.expectedGrid<8||body.expectedGrid>240)return res.code(400).send()
-     if(!db.prepare('UPDATE scenes SET grid=? WHERE campaign=? AND grid=?').run(body.grid,id,body.expectedGrid).changes)return res.code(409).send()
-    }else db.prepare('UPDATE scenes SET grid=? WHERE campaign=?').run(body.grid,id)
+     if(!db.prepare("UPDATE scenes SET grid=? WHERE campaign=? AND mode='map' AND grid=?").run(body.grid,id,body.expectedGrid).changes)return res.code(409).send()
+    }else if(!db.prepare("UPDATE scenes SET grid=? WHERE campaign=? AND mode='map'").run(body.grid,id).changes)return res.code(409).send()
+    if(!db.prepare("SELECT 1 FROM scenes WHERE campaign=? AND black=0 AND published_mode='map'").get(id))return res.code(204).send()
     break
    case 'invite':{
     const code=secret()
@@ -45,7 +81,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
    }
    default:return res.code(400).send()
   }
-  if(body.action!=='draft')send(id)
+  send(id)
   return res.code(204).send()
  })
  app.post<{Body:{code:string}}>('/api/display/join',(req,res)=>{

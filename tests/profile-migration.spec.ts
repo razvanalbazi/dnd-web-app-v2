@@ -13,6 +13,7 @@ test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', a
   db.exec(`CREATE TABLE campaigns(id TEXT PRIMARY KEY,name TEXT NOT NULL);
     CREATE TABLE characters(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id),name TEXT NOT NULL,hp INTEGER NOT NULL);
     CREATE TABLE sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
+    CREATE TABLE scenes(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),draft TEXT NOT NULL DEFAULT '',published TEXT,grid INTEGER NOT NULL DEFAULT 48,black INTEGER NOT NULL DEFAULT 1,invite TEXT,expires INTEGER,sessionExpires INTEGER,session TEXT);
     CREATE TABLE battles(campaign TEXT PRIMARY KEY,state TEXT NOT NULL);
     INSERT INTO campaigns VALUES ('alt','Alte Runde');
     INSERT INTO characters VALUES ('figur','alt','Runa',17);
