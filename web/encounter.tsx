@@ -1,7 +1,7 @@
 import {useEffect, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {hp:number, initiative:number, hero:boolean}
+type Fighter = Hero & {hp:number, initiative:number, hero:boolean, conditions?:string[]}
 type Battle = {
   fighters:Fighter[]
   turn:number
@@ -50,7 +50,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
       action, revision:battle?.revision??history[0]?.revision??0, requestId:crypto.randomUUID(),
       heroes:data.getAll('hero'), initiatives:data.getAll('initiative').map(Number), enemy:data.get('enemy'),
       hp:number('hp'), armor:number('armor'), target:data.get('target'), roll:number('roll'),
-      modifier:number('modifier'), amount:number('amount'), reason:data.get('reason')
+      modifier:number('modifier'), amount:number('amount'), reason:data.get('reason'), condition:data.get('condition')
     }
     setBusy(true)
     try {
@@ -116,6 +116,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
               <span className="fighter-name"><b>{fighter.name}</b><small>{isActor?'Am Zug':target?.id===fighter.id?'Ziel gewählt':fighter.hero?'Held':'Gegner'}</small></span>
               <span className="fighter-hp">{fighter.hp} LP</span>
             </button>
+            {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.join(' · ')}</p>}
           </li>
         })}</ul>
       </section>
@@ -142,6 +143,11 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
         <button className="action-primary" disabled={busy} value="damage">Schaden anwenden</button>
       </form>}
       <div className="dm-battle-footer">
+        <details><summary>Zustände</summary>
+          <form onSubmit={submit}><label>Teilnehmer<select aria-label="Teilnehmer für Zustand" name="target">{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+          <label>Zustandsname<input required name="condition" maxLength={48}/></label><button disabled={busy} value="condition-add">Zustand hinzufügen</button></form>
+          {battle.fighters.flatMap(f=>(f.conditions??[]).map(label=><form key={f.id+label} onSubmit={submit}><input type="hidden" name="target" value={f.id}/><input type="hidden" name="condition" value={label}/><button disabled={busy} value="condition-remove">{label} bei {f.name} entfernen</button></form>))}
+        </details>
         <details><summary>DM-Korrektur</summary><form onSubmit={submit}>
           <label>Figur<select aria-label="Figur" name="target">{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
           <NumberField label="Korrigierte LP" name="amount" value={0} min={0} max={9999}/>

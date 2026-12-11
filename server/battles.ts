@@ -1,9 +1,9 @@
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
-type Fighter={id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean}
+type Fighter={id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[]}
 type Battle={fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
-type Input={action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string}
+type Input={action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
 export function battles(app:FastifyInstance,db:DatabaseSync){
  if(db.prepare('PRAGMA user_version').get()?.user_version===3)db.exec(`BEGIN;
@@ -39,6 +39,24 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       if(!target||target.id===actor.id||!integer(b.roll,1,20)||!integer(b.modifier,-20,20))throw new RangeError()
       const hit=b.roll===20||(b.roll!==1&&b.roll+b.modifier>=target.armor)
       battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+b.modifier+' = '+(b.roll+b.modifier)+(hit?' · Treffer':' · verfehlt'));break
+     }
+     case 'condition-add':
+     case 'condition-remove': {
+      if(!target || typeof b.condition!=='string') throw new RangeError()
+      const label=b.condition.trim()
+      if(!label || label.length>48 || /[\u0000-\u001f]/.test(label)) throw new RangeError()
+      const conditions=target.conditions??[]
+      const index=conditions.findIndex(value=>value.toLocaleLowerCase('de')===label.toLocaleLowerCase('de'))
+      if(b.action==='condition-add'){
+       if(index>=0 || conditions.length>=8) throw new RangeError()
+       target.conditions=[...conditions,label]
+       battle.log.push(target.name+' · Zustand hinzugefügt: '+label)
+      }else{
+       if(index<0) throw new RangeError()
+       target.conditions=conditions.filter((_,i)=>i!==index)
+       battle.log.push(target.name+' · Zustand entfernt: '+conditions[index])
+      }
+      break
      }
      case 'damage':
      case 'correct':{
