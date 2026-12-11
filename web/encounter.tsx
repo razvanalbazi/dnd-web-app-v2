@@ -37,7 +37,7 @@ function BossSetup({index,suffix}:{index:number,suffix:string}){
   </div>
 }
 
-export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], changed:()=>Promise<void>}) {
+export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:Hero[], baseArmor:number, changed:()=>Promise<void>}) {
   const [battle,setBattle]=useState<Battle|null>(null)
   const [history,setHistory]=useState<Battle[]>([])
   const [ready,setReady]=useState(false)
@@ -170,7 +170,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
           <button type="button" disabled={busy||enemyCount<=1} onClick={()=>setEnemyCount(count=>count-1)}>Letzten Gegner entfernen</button>
         </div>
       </fieldset>
-      <p>Helden beginnen mit Basis-Rüstungsklasse 10 plus aktiver Ausrüstung. Initiative am Tisch würfeln und eintragen.</p>
+      <p>Helden beginnen mit Basis-Rüstungsklasse {baseArmor} plus Boni aus aktiver Ausrüstung und freigeschalteten Klassenmerkmalen. Initiative am Tisch würfeln und eintragen.</p>
       <button disabled={busy||!roster.length} value="start">Begegnung beginnen</button>
     </form>
     <p role="status">{status||syncError}</p>

@@ -115,7 +115,7 @@ export function Campaigns(){
      </div>
      <div className="dm-table">
       <div className="dm-scene"><Projection key={active.id} id={active.id}/></div>
-      <Encounter id={active.id} heroes={active.characters} changed={()=>refresh(active.id)}/>
+      <Encounter id={active.id} heroes={active.characters} baseArmor={active.ruleProfile.baseArmor} changed={()=>refresh(active.id)}/>
      </div>
     </section>
     {active.demo&&<DemoGuide id={active.id}/>}

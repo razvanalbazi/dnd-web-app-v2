@@ -39,6 +39,7 @@ test('Voraussetzungen und Ausrüstungsplätze beeinflussen die tatsächliche Kam
     expect(response.status()).toBe(200)
     await expect(page.getByText('Regelprofil gespeichert.',{exact:true})).toBeVisible()
     expect((await(await page.request.get(origin+prefix)).json()).ruleProfile).toEqual({baseArmor:13,revision:1})
+    await expect(page.getByText('Helden beginnen mit Basis-Rüstungsklasse 13 plus Boni aus aktiver Ausrüstung und freigeschalteten Klassenmerkmalen.',{exact:false})).toBeVisible()
     const ruleOrder=response.request().postDataJSON()
     expect(await(await dm('/rule-profile',ruleOrder)).json()).toEqual({baseArmor:13,revision:1})
     expect((await dm('/rule-profile',{baseArmor:12,revision:0})).status()).toBe(409)
