@@ -1,13 +1,17 @@
-# Storch – Startpaket für D&D Web-App 2.0
+# D&D Web-App 2.0
 
-Dieses Paket enthält fünf Projektdokumente, keinen Programmcode. Die Vorgaben sind aus der besprochenen Produktvision abgeleitet und noch nicht auf dem Mac ausgeführt oder praktisch geprüft.
+Lokaler Spieltisch für physische Würfel und Miniaturen. Das DM Studio, der Player Companion und das Battlefield Display teilen einen Fastify-Server. Der erste Lieferabschnitt ermöglicht eine geschützte DM-Sitzung. Die weiteren Spielfunktionen stehen in docs/ROADMAP.md.
 
-1. Altes Projekt, Spielstände, lokale Änderungen, Branches, Referenzen und Eldrath sichern; laufende Aufgaben geordnet beenden. Altes Repository nicht löschen.
-2. Neues privates Repository `dnd-web-app-v2` und neuen lokalen Ordner `~/Developer/dnd-web-app-v2` verwenden (Namensvorschlag). Git-Historie des alten Projekts unverändert lassen. Falls Namen belegt sind, neuen Namen vereinbaren. Keine alten Agent-Regeln blind übernehmen.
-3. ZIP entpacken. `AGENTS.md`, `README.md` und den Ordner `docs/` in die Wurzel des neuen Projekts kopieren. Keine bestehenden Dateien ohne Prüfung überschreiben.
-4. Storch über die ChatGPT-Desktop-App lokalen Zugriff auf den neuen Projektordner ermöglichen. Codex dort öffnen und verfügbaren Git-Zugriff prüfen. Notion optional für Produkt-/Kampagnenwissen; technische Aufgabenliste bleibt ROADMAP.md.
-5. Storch den ersten Auftrag geben: ROADMAP V0.1/A tatsächlich ausführen, anschließend nach Review B. Alte Quellen nur gezielt lesen und kompatible Teile übernehmen. Nicht das gesamte Projekt gleichzeitig beauftragen.
-6. Erster Bericht enthält lokale Vorschau-URL, echten Commit, ausgeführte Befehle/Tests, konkrete Blocker und nächste Aufgabe. Keine behaupteten laufenden Agents ohne Nachweis.
+## Auf dem Mac starten
 
-Offizielle Setup-Hilfe: https://help.openai.com/de-de/articles/20001530-getting-started-with-your-dot
-Codex: https://help.openai.com/de-de/articles/11369540-using-codex-with-your-chatgpt-plan
+Node.js 24 verwenden. Im Repository einmal `npm ci` ausführen, danach `npm start`. Der Befehl baut das React-Frontend und startet den Server unter http://127.0.0.1:43171. Die Startseite führt zu allen drei Ansichten. Strg+C beendet den Server.
+
+Beim ersten Start erzeugt der Server in `.data/` seine SQLite-Datenbank und einen privaten DM-Schlüssel. Auf dem Mac kopiert `pbcopy < .data/dm-key` den Schlüssel für die Anmeldung im DM Studio. Die Sitzung läuft nach acht Stunden ab. Abmelden widerruft sie sofort. Die Vorschau ist an die Loopback-Adresse gebunden.
+
+## Prüfung
+
+- `npm run typecheck` prüft Server, Frontend und Tests.
+- `npm run build` erzeugt das Frontend unter dist/.
+- `npm test` startet einen separaten Server auf Port 43172 mit eigener temporärer Datenbank. Playwright verwendet installiertes Google Chrome und prüft alle Rollen, Anmeldung, Neuladen und Abmeldung.
+
+Mit PORT und DATA_DIR lassen sich Port und Datenverzeichnis für eine separate lokale Instanz ändern.
