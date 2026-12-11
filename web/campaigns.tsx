@@ -1,3 +1,4 @@
+import {Encounter} from './encounter.js'
 import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
@@ -5,7 +6,7 @@ type Hero=Named & {hp:number}
 type Campaign=Named & {characters:Hero[],members:(Named & {character:string|null})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
- if(!response.ok)throw Error(response.status===401?'Sitzung abgelaufen.':response.status===409?'Figur bereits vergeben.':'Aktion fehlgeschlagen.')
+ if(!response.ok)throw Error(response.status===401?'Sitzung abgelaufen.':response.status===409?'Figur gebunden. Im Kampf die DM-Korrektur verwenden oder die Zuweisung prüfen.':'Aktion fehlgeschlagen.')
  return response.status===204?undefined as T:response.json()
 }
 function Editor({label,hp,initial='',save}:{label:string,hp?:number,initial?:string,save:(name:string,hp:number)=>Promise<void>}){
@@ -14,7 +15,7 @@ function Editor({label,hp,initial='',save}:{label:string,hp?:number,initial?:str
   e.preventDefault();const form=e.currentTarget,data=new FormData(form)
   setBusy(true)
   try{await save(String(data.get('name')),Number(data.get('hp')));if(!initial)form.reset();setError('')}
-  catch{setError('Speichern fehlgeschlagen. Bitte erneut versuchen.')}
+  catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.')}
   finally{setBusy(false)}
  }
  return <form onSubmit={submit}><label>{label}<input required name="name" maxLength={100} defaultValue={initial}/></label>{hp!==undefined&&<label>Lebenspunkte<input type="number" name="hp" required min="0" max="9999" defaultValue={hp}/></label>}<button disabled={busy}>Speichern</button><span role="alert">{error}</span></form>
@@ -42,12 +43,12 @@ export function Campaigns(){
  <Editor label="Neuer Charakter" hp={10} save={async(name,hp)=>{await api(url+'/characters',{name,hp});await refresh(active.id)}}/>
  <h3>Spielerzugänge</h3><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>{link&&<label>Einladungslink<input readOnly value={link} onFocus={e=>e.target.select()}/></label>}
  <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button>
- {active.members.map(m=><div key={m.id}><label>{m.name}<select value={m.character??''} onChange={e=>{const character=e.target.value;action(async()=>{await api(url+'/members/'+m.id,{character});await refresh(active.id)})}}><option value="" disabled>Figur zuweisen</option>{active.characters.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label><button onClick={()=>action(async()=>{await api(url+'/members/'+m.id+'/revoke',{});await refresh(active.id)})}>Zugang widerrufen</button></div>)}<Projection id={active.id}/></article>}<p role="alert">{error}</p></section>
+ {active.members.map(m=><div key={m.id}><label>{m.name}<select value={m.character??''} onChange={e=>{const character=e.target.value;action(async()=>{await api(url+'/members/'+m.id,{character});await refresh(active.id)})}}><option value="" disabled>Figur zuweisen</option>{active.characters.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}</select></label><button onClick={()=>action(async()=>{await api(url+'/members/'+m.id+'/revoke',{});await refresh(active.id)})}>Zugang widerrufen</button></div>)}<Encounter id={active.id} heroes={active.characters} changed={()=>refresh(active.id)}/><Projection id={active.id}/></article>}<p role="alert">{error}</p></section>
 }
 type Sheet={player:string,campaign:string,hero:string|null,hp:number|null}
 export function Player(){
  const [sheet,setSheet]=useState<Sheet>(),[error,setError]=useState(''),[code,setCode]=useState(()=>location.hash.slice(1))
  async function refresh(){try{setSheet(await api<Sheet>('/api/player'));setError('')}catch{setSheet(undefined);setError('Für den Beitritt ist eine gültige Einladung erforderlich.')}}
- useEffect(()=>{if(!code)refresh()},[])
+ useEffect(()=>{if(code)return;let active=true,pending=false;async function tick(){if(pending)return;pending=true;try{const value=await api<Sheet>('/api/player');if(active){setSheet(value);setError('')}}catch{if(active){setSheet(undefined);setError('Für den Beitritt ist eine gültige Einladung erforderlich.')}}finally{pending=false}}tick();const timer=setInterval(tick,2000);return()=>{active=false;clearInterval(timer)}},[code])
  return <><h1>Player Companion</h1>{code?<Editor label="Dein Spielername" save={async(name)=>{await api('/api/player/join',{code,name});history.replaceState(null,'','/player');setCode('');await refresh()}}/>:sheet?<><h2>{sheet.campaign}</h2><p>{sheet.player}</p>{sheet.hero?<><h3>{sheet.hero}</h3><p>{sheet.hp} Lebenspunkte</p></>:<p>Die Spielleitung weist dir einen Charakter zu.</p>}<button onClick={refresh}>Charakter aktualisieren</button></>:null}<p role="status">{error}</p></>
 }

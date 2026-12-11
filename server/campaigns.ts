@@ -37,6 +37,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const {campaign,id}=req.params
     if(!name(req.body?.name)||!Number.isSafeInteger(req.body.hp)||req.body.hp<0||req.body.hp>9999)return res.code(400).send()
     if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
+    if(edit && db.prepare("SELECT 1 FROM battles,json_each(battles.state,'$.fighters') AS f WHERE campaign=? AND json_extract(f.value,'$.id')=?").get(campaign,id))return res.code(409).send()
     const {hp}=req.body
     const result=edit?db.prepare('UPDATE characters SET name=?,hp=? WHERE campaign=? AND id=?').run(req.body.name.trim(),hp,campaign,id):db.prepare('INSERT INTO characters VALUES (?,?,?,?)').run(randomUUID(),campaign,req.body.name.trim(),hp)
     return res.code(result.changes?204:404).send()
