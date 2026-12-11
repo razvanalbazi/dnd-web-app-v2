@@ -96,7 +96,7 @@ export function Campaigns(){
       <a href="#dm-party" className="dm-group-link">{characterCount} {characterCount===1?'Charakter':'Charaktere'} <span aria-hidden="true">↘</span></a>
      </div>
      <div className="dm-table">
-      <div className="dm-scene"><Projection id={active.id}/></div>
+      <div className="dm-scene"><Projection key={active.id} id={active.id}/></div>
       <Encounter id={active.id} heroes={active.characters} changed={()=>refresh(active.id)}/>
      </div>
     </section>

@@ -12,7 +12,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
  const snapshot=(id:string)=>{const state=db.prepare('SELECT published,grid,black FROM scenes WHERE campaign=?').get(id);return state?.black?{black:true}:state}
  const send=(id:string)=>{for(const [stream,campaign] of listeners)if(id===campaign)stream.write('data: '+JSON.stringify(snapshot(id))+'\n\n')}
  const endpoint='/api/dm/campaigns/:campaign/projection'
- type Route={Params:{campaign:string},Body:{action:string,title:string,grid:number}}
+ type Route={Params:{campaign:string},Body:{action:string,title:string,grid:number,expectedGrid?:number}}
  app.get<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
@@ -33,7 +33,11 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
    case 'black':db.prepare('UPDATE scenes SET black=1 WHERE campaign=?').run(id);break
    case 'grid':
     if(!Number.isInteger(body.grid)||body.grid<8||body.grid>240)return res.code(400).send()
-    db.prepare('UPDATE scenes SET grid=? WHERE campaign=?').run(body.grid,id);break
+    if(body.expectedGrid!==undefined){
+     if(!Number.isInteger(body.expectedGrid)||body.expectedGrid<8||body.expectedGrid>240)return res.code(400).send()
+     if(!db.prepare('UPDATE scenes SET grid=? WHERE campaign=? AND grid=?').run(body.grid,id,body.expectedGrid).changes)return res.code(409).send()
+    }else db.prepare('UPDATE scenes SET grid=? WHERE campaign=?').run(body.grid,id)
+    break
    case 'invite':{
     const code=secret()
     db.prepare('UPDATE scenes SET invite=?,expires=? WHERE campaign=?').run(hash(code),Date.now()+600000,id)
