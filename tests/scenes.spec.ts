@@ -46,7 +46,7 @@ test('Nur die freigegebene Szene erreicht den Beamer beim Moduswechsel und Recon
     const save=async(name:string)=>{
       await title.fill(name)
       const result=projectionPost()
-      await page.getByRole('button',{name:'Entwurf speichern'}).click()
+      await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click()
       expect((await result).ok()).toBe(true)
     }
     const choose=async(value:string)=>{

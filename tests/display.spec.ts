@@ -5,7 +5,7 @@ test('Beamer empfängt Freigabe, Raster und Schwarzbild',async({page,browser,req
  expect((await request.get('/api/display/events')).status()).toBe(401)
  await page.goto('/dm');await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'));await page.getByRole('button',{name:'Anmelden'}).click()
  const campaign=page.getByLabel('Neue Kampagne');await campaign.fill('Furt');await campaign.locator('xpath=ancestor::form').getByRole('button').click()
- const title=page.getByLabel('Szenentitel');await title.fill('Hinterhalt');await page.getByRole('button',{name:'Entwurf speichern'}).click()
+ const title=page.getByLabel('Szenentitel');await title.fill('Hinterhalt');await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click()
  await page.getByRole('button',{name:'Beamer verbinden'}).click()
  const display=await browser.newPage()
  try{await display.goto(await page.getByLabel('Beamerlink').inputValue())
@@ -13,7 +13,7 @@ test('Beamer empfängt Freigabe, Raster und Schwarzbild',async({page,browser,req
  await expect(display.getByText('Hinterhalt')).toHaveCount(0)
  await page.getByRole('button',{name:'Szene freigeben'}).click()
  await expect(display.getByText('Hinterhalt')).toBeVisible()
- await title.fill('Verborgene Szene');await page.getByRole('button',{name:'Entwurf speichern'}).click()
+ await title.fill('Verborgene Szene');await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click()
  const origin=new URL(page.url()).origin
  const campaigns=await(await page.request.get('/api/dm/campaigns')).json()
  const id=campaigns.find((c:{name:string})=>c.name==='Furt').id

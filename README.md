@@ -39,3 +39,11 @@ Die Spielleitung wählt ein bis zwölf verschiedene eigene Figuren und ein bis z
 ## Gegenstände und Inventar
 
 Im DM Studio eine Kampagne öffnen und zu „Gegenstände“ wechseln. Eine eigene Vorlage mit Namen und Beschreibung anlegen, Figur und Menge wählen und die Vergabe bestätigen. Weitere Vergaben derselben Vorlage erhöhen den Bestand. Im Player Companion zeigt „Inventar“ die eigenen Gegenstände, Mengen und aufklappbaren Beschreibungen. Der DM kann Gegenstände als ausgerüstet markieren oder ablegen. In der Gruppenbeute erfasst er Gegenstände und Gold und verteilt sie aus dem vorhandenen Bestand an einzelne Figuren. Im Player Companion erscheinen das eigene Gold und die ausgerüsteten Gegenstände. Das Backup enthält Bestände, Ausrüstung und Buchungen.
+
+## Szenen, Karten und Handouts
+
+Unter „Projektion“ den Szenentyp wählen. Atmosphäre und taktische Karte behalten je einen eigenen Titel. „Entwurf speichern“ hält die Änderung im Studio. „Szene freigeben“ wechselt das Beamerbild.
+
+Eine lokale PNG-Karte darf bis zu 8 MiB, höchstens 2048 Pixel pro Seite und insgesamt 2.097.152 Pixel haben. Der Import übernimmt die Bildpixel in die Kampagnendatenbank. Eine neu freigegebene Karte startet vollständig verdeckt. Unter „Karte importieren und aufdecken“ gibt der DM einzelne der 16 Kartenbereiche frei. Der Beamer erhält ein gerendertes Bild der freigegebenen Bereiche.
+
+Unter „Handout“ Titel und Text anlegen. „Für zugewiesene Spieler freigeben“ zeigt die gespeicherte Fassung im Player Companion derselben Kampagne. Weitere Bearbeitungen bleiben bis zur nächsten Freigabe privat. „Handout-Freigabe widerrufen“ entfernt die Fassung aus der Spieleransicht.

@@ -37,6 +37,14 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
    {requestId:crypto.randomUUID(),action:'loot-add',itemId,quantity:4},
    {requestId:crypto.randomUUID(),action:'equip',itemId,characterId,equipped:true}
   ])expect((await treasury(operation)).status()).toBe(204)
+  const handout={title:'Am Fluss',text:'Die Brücke ist passierbar.'}
+  expect((await post(prefix+'/handout',{action:'save',revision:0,...handout})).status()).toBe(200)
+  expect((await post(prefix+'/handout',{action:'publish',revision:1,...handout})).status()).toBe(200)
+  const map=await request.post(url+'/map?width=4&height=4',{headers:{origin,'Content-Type':'application/octet-stream'},data:Buffer.alloc(48,77)})
+  expect(map.status()).toBe(200)
+  const {asset}=await map.json()
+  await post(prefix+'/projection',{action:'draft',mode:'map',title:'Flusskarte'})
+  expect((await post(prefix+'/projection',{action:'publish',mode:'map',title:'Flusskarte',asset})).status()).toBe(204)
   const snapshot=join(dir,'sicherung.sqlite'),restored=join(dir,'restored')
   execFileSync(process.execPath,['server/backup.ts','backup',dir,snapshot])
   execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored])
@@ -55,6 +63,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post('/api/player/join',{name:'Testgast',code:renewed.code})).status()).toBe(204)
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,inventory:[{name:'Messinglaterne',quantity:2}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
+  expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({handout})
+  expect((await(await request.get(url+'/projection')).json()).layers).toMatchObject({asset,liveAsset:asset,mask:0})
+  expect((await request.get(url+'/map/'+asset)).headers()['content-type']).toContain('image/png')
   expect((await treasury(goldPayment)).status()).toBe(204)
   expect(await(await request.get(url+'/treasury')).json()).toMatchObject({gold:5,loot:[{id:itemId,quantity:4}]})
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({gold:3,inventory:[{name:'Messinglaterne',quantity:2,equipped:true}]})
