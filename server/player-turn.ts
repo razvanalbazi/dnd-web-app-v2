@@ -55,7 +55,7 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
   const sheet=loadDetails(db,who.character)
   return {...base,phase:'attack',targets:targets.map(nameAndId),sheetRevision:sheet.revision,
     modifier:Math.floor((sheet.scores.Stärke-10)/2),
-    abilities:sheet.abilities.map(({name,remaining},index)=>({index,name,remaining}))} as const
+    abilities:sheet.abilities.map(({name,remaining,attackBonus},index)=>({index,name,remaining,attackBonus:attackBonus??0}))} as const
 }
 function validate(b:Action){
   if(!b || !['attack','damage'].includes(b.action) || typeof b.requestId!=='string' ||
@@ -80,15 +80,17 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     const sheet=loadDetails(db,who.character)
     if(sheet.revision!==body.sheetRevision)throw new Rejected(409)
     let move='Grundangriff'
+    let attackBonus=0
     if(body.ability!==undefined){
       const ability=sheet.abilities[body.ability]
       if(!ability || ability.remaining<1)throw new Rejected(409)
       ability.remaining--
       move=ability.name
+      attackBonus=ability.attackBonus??0
       sheet.revision++
       db.prepare('UPDATE character_details SET contents=? WHERE character=?').run(JSON.stringify(sheet),who.character)
     }
-    const modifier=Math.floor((sheet.scores.Stärke-10)/2),roll=body.roll!
+    const modifier=Math.floor((sheet.scores.Stärke-10)/2)+attackBonus,roll=body.roll!
     const hit=attackHits(roll,modifier,target.armor)
     battle.playerAttack={actor:actor.id,target:target.id,origin:'player',hit}
     battle.pending=hit?target.id:null

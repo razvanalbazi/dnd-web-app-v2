@@ -26,6 +26,7 @@ export function SheetEditor({name,details,url,reload}:{name:string,details:Detai
  {draft.abilities.map((a,i)=><fieldset key={i} disabled={busy}><legend>Fähigkeit {i+1}</legend>
  <label>Name der Fähigkeit<input required maxLength={80} value={a.name} onChange={e=>ability(i,{name:e.target.value})}/></label>
  <label>Beschreibung<input maxLength={500} value={a.description} onChange={e=>ability(i,{description:e.target.value})}/></label>
+ <label>Angriffsbonus<input type="number" required min={0} max={10} value={a.attackBonus??0} onChange={e=>ability(i,{attackBonus:Number(e.target.value)})}/></label>
  <label>Maximale Einsätze<input type="number" required min={0} max={99} value={a.maximum} onChange={e=>ability(i,{maximum:Number(e.target.value)})}/></label>
  <label>Verfügbare Einsätze<input type="number" required min={0} max={a.maximum} value={a.remaining} onChange={e=>ability(i,{remaining:Number(e.target.value)})}/></label>
  <label>Erholung<select aria-label="Erholung" value={a.recovery} onChange={e=>ability(i,{recovery:e.target.value as Ability['recovery']})}><option value="none">Manuell</option><option value="short">Ab kurzer Rast</option><option value="long">Bei langer Rast</option></select></label>

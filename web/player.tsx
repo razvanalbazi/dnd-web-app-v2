@@ -71,7 +71,7 @@ export function Player() {
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
       })}</dl></section>
-      <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3>{sheet.details.abilities.length?sheet.details.abilities.map((a,i)=><div className="ability-row" key={i}><p><strong>{a.name}</strong> · {a.remaining}/{a.maximum}</p><p>{a.description}</p></div>):<p>Keine Fähigkeiten eingetragen.</p>}</section></>}
+      <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3>{sheet.details.abilities.length?sheet.details.abilities.map((a,i)=><div className="ability-row" key={i}><p><strong>{a.name}</strong> · {a.remaining}/{a.maximum}</p><p>{a.description}</p>{!!a.attackBonus&&<p>Angriffsbonus +{a.attackBonus}</p>}</div>):<p>Keine Fähigkeiten eingetragen.</p>}</section></>}
       <nav className="player-nav" aria-label="Charakterbereiche">{[['figur','◇','Figur'],['werte','▦','Werte'],['faehigkeiten','✧','Fähigkeiten']].map(([id,icon,label])=><a key={id} aria-current={section===id?'location':undefined} href={'#'+id} onClick={event=>{event.preventDefault();const panel=document.getElementById(id);panel?.focus({preventScroll:true});panel?.scrollIntoView();setSection(id)}}><span aria-hidden="true">{icon}</span>{label}</a>)}</nav>
       </>:<p>Die Spielleitung weist dir einen Charakter zu.</p>}
       <button className="quiet" onClick={()=>setReload(n=>n+1)}>Charakter aktualisieren</button></>}

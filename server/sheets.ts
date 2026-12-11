@@ -11,6 +11,7 @@ function validAbility(a:Ability):boolean {
     typeof a.description==='string' && a.description.length<=500 &&
     Number.isInteger(a.maximum) && a.maximum>=0 && a.maximum<=99 &&
     Number.isInteger(a.remaining) && a.remaining>=0 && a.remaining<=a.maximum &&
+    (a.attackBonus===undefined || (Number.isInteger(a.attackBonus) && a.attackBonus>=0 && a.attackBonus<=10)) &&
     ['none','short','long'].includes(a.recovery)
 }
 export function sheets(app:FastifyInstance,db:DatabaseSync){
@@ -27,7 +28,7 @@ export function sheets(app:FastifyInstance,db:DatabaseSync){
       if(!b.scores||!attributes.every(key=>Number.isInteger(b.scores[key])&&b.scores[key]>=1&&b.scores[key]<=30)||
         !Array.isArray(b.abilities)||b.abilities.length>12||!b.abilities.every(validAbility))return res.code(400).send()
       current.scores=Object.fromEntries(attributes.map(key=>[key,b.scores[key]])) as Details['scores']
-      current.abilities=b.abilities.map(({name,description,maximum,remaining,recovery})=>({name:name.trim(),description,maximum,remaining,recovery}))
+      current.abilities=b.abilities.map(({name,description,maximum,remaining,recovery,attackBonus})=>({name:name.trim(),description,maximum,remaining,recovery,attackBonus:attackBonus??0}))
     }else if(b.action==='use'){
       const ability=Number.isInteger(b.index)?current.abilities[b.index]:undefined
       if(!ability||ability.remaining<1)return res.code(400).send()

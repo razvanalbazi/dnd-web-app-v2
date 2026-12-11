@@ -38,7 +38,7 @@ test('Fünf zugewiesene Figuren, zwei Gegner und ein serverbestätigter Spielerz
     await dmPost('/characters/'+first.id+'/sheet',{
       action:'edit',revision:0,
       scores:{'Stärke':16,'Geschicklichkeit':16,'Konstitution':12,'Intelligenz':10,'Weisheit':10,'Charisma':10},
-      abilities:[{name:'Furtstoß',description:'Ein konzentrierter Angriff.',maximum:2,remaining:2,recovery:'short'}]
+      abilities:[{name:'Furtstoß',description:'Ein konzentrierter Angriff.',maximum:2,remaining:2,recovery:'short',attackBonus:2}]
     })
     for(const name of names) {
       const player=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
@@ -89,9 +89,10 @@ test('Fünf zugewiesene Figuren, zwei Gegner und ein serverbestätigter Spielerz
     }
     const attack={
       action:'attack',actor:ready.actor,revision:ready.revision,sheetRevision:ready.sheetRevision,
-      requestId:randomUUID(),target:enemy.id,roll:12,ability:0
+      requestId:randomUUID(),target:enemy.id,roll:10,ability:0
     }
     const otherHero=heroes.find(h=>h.name===names[1])!
+    await rejected(active,{...attack,modifier:99})
     await rejected(other,attack)
     await rejected(other,{...attack,actor:otherHero.id,requestId:randomUUID()})
     await rejected(active,{...attack,requestId:randomUUID(),actor:heroes.find(h=>h.name==='Moos')!.id})
@@ -101,7 +102,7 @@ test('Fünf zugewiesene Figuren, zwei Gegner und ein serverbestätigter Spielerz
     const resource=async()=>(await campaign()).characters.find(h=>h.id===first.id)!.details.abilities[0].remaining
     expect(await resource()).toBe(2)
     await active.getByLabel('Gegnerziel').selectOption({label:enemy.name})
-    await active.getByLabel('Physischer Angriffswurf').fill('12')
+    await active.getByLabel('Physischer Angriffswurf').fill('10')
     const abilitySelect=active.getByLabel('Fähigkeit einsetzen')
     const abilityValue=await abilitySelect.getByRole('option',{name:/Furtstoß/}).getAttribute('value')
     expect(abilityValue).not.toBeNull()
@@ -111,7 +112,7 @@ test('Fünf zugewiesene Figuren, zwei Gegner und ein serverbestätigter Spielerz
     await active.getByRole('button',{name:'Angriff senden'}).click()
     const submitted=(await attackSent).postDataJSON()
     await expect(active.getByLabel('Physisch gewürfelter Schaden')).toBeVisible()
-    // The entered 12 hits AC 15 only with the server's +3 modifier.
+    // The physical 10 reaches AC 15 only with Strength +3 and the stored ability bonus +2.
     expect((await turn(active)).phase).toBe('damage')
     expect(await resource()).toBe(1)
     const afterAttack=await battle()
