@@ -170,7 +170,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
           <button type="button" disabled={busy||enemyCount<=1} onClick={()=>setEnemyCount(count=>count-1)}>Letzten Gegner entfernen</button>
         </div>
       </fieldset>
-      <p>Helden beginnen mit Basis-Rüstungsklasse {baseArmor} plus Boni aus aktiver Ausrüstung und freigeschalteten Klassenmerkmalen. Initiative am Tisch würfeln und eintragen.</p>
+      <p>Helden beginnen mit Basis-Rüstungsklasse {baseArmor} plus Boni aus aktiver Ausrüstung und freigeschalteten Klassenmerkmalen. Eine erfasste Figurenbasis hat Vorrang. Initiative am Tisch würfeln und eintragen.</p>
       <button disabled={busy||!roster.length} value="start">Begegnung beginnen</button>
     </form>
     <p role="status">{status||syncError}</p>

@@ -56,6 +56,8 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const grant={requestId:crypto.randomUUID(),itemId,characterId:detail.characters[0].id,quantity:2}
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const characterId=grant.characterId
+  const armorSource={recordedArmor:17,includedArmor:2}
+  expect((await post(prefix+'/characters/'+characterId+'/armor-profile',{source:armorSource,revision:0})).status()).toBe(200)
   const treasury=(data:object)=>post(prefix+'/treasury',data)
   const goldPayment={requestId:crypto.randomUUID(),action:'gold-give',characterId,quantity:3}
   for(const operation of [
@@ -148,6 +150,7 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const restoredSheet=await(await request.get(origin+'/api/player')).json()
   expect(restoredSheet.baseArmor).toBe(14)
+  expect(restoredSheet.armorSource).toEqual(armorSource)
   expect(restoredSheet.classFeatures).toEqual([{name:'Kiespanzer',level:1,armor:2,scope:'class',active:true}])
   expect(restoredSheet.quests).toEqual([{id:questId,title:questOrder.title,text:questOrder.text,status:'open'}])
   expect((await post(prefix+'/quests',releaseQuest)).ok()).toBe(true)

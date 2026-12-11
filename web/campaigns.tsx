@@ -2,6 +2,7 @@ import {DemoStart,DemoGuide} from './ferry-demo.js'
 import {CampaignBook} from './campaign-book.js'
 import {QuestEditor} from './quests.js'
 import {Npcs} from './npcs.js'
+import {ArmorProfileEditor} from './armor-profile.js'
 import {RuleProfileEditor} from './rule-profile.js'
 import {ClassProfiles} from './class-profiles.js'
 import {ContentStudio} from './blueprints.js'
@@ -16,8 +17,8 @@ import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Profile = {archetype:string,level:number}
-import type {ClassFeatureStatus,RuleProfile} from '../shared/combat.js'
-type Hero=Named & Profile & {classFeatures:ClassFeatureStatus[],hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
+import type {ArmorProfile,ClassFeatureStatus,RuleProfile} from '../shared/combat.js'
+type Hero=Named & Profile & {armorProfile:ArmorProfile,classFeatures:ClassFeatureStatus[],hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
 type Campaign=Named & {ruleProfile:RuleProfile,demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
@@ -123,6 +124,7 @@ export function Campaigns(){
      <div className="dm-character-list">{active.characters.map(h=><div className="dm-character" key={h.id}>
       <Editor label={'Charakter: '+h.name} initial={h.name} hp={h.hp} profile={h}
        save={async(name,hp,profile)=>{await api(url+'/characters/'+h.id,{name,hp,...profile});await refresh(active.id)}}/>
+      <ArmorProfileEditor name={h.name} url={url+'/characters/'+h.id+'/armor-profile'} profile={h.armorProfile} refresh={()=>refresh(active.id)}/>
       <SheetEditor name={h.name} details={h.details} url={url+'/characters/'+h.id+'/sheet'} reload={()=>refresh(active.id)}/>
      </div>)}</div>
      <ClassProfiles key={active.id} base={url} heroes={active.characters} refresh={()=>refresh(active.id)}/>

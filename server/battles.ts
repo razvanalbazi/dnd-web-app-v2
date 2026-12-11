@@ -1,7 +1,8 @@
+import {armorProfile} from './armor-profiles.ts'
 import {ruleProfile} from './rule-profiles.ts'
 import {classArmorFor} from './class-profiles.ts'
 import {combatGear} from './equipment.ts'
-import {attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor} from '../shared/combat.ts'
+import {normalizedBaseArmor,attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
@@ -49,7 +50,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       const row=db.prepare('SELECT name,hp FROM characters WHERE id=? AND campaign=?').get(h,id)
       if(!row)throw new RangeError()
       const hp=Number(row.hp)
-      return {id:h,name:String(row.name),hp,startingHp:hp,armor:baseArmor,initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
+      return {id:h,name:String(row.name),hp,startingHp:hp,armor:normalizedBaseArmor(baseArmor,armorProfile(db,id,h).source),initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
     })
     for(const [i,enemy] of enemies.entries()){
       if(!enemy||typeof enemy.name!=='string'||!enemy.name.trim()||enemy.name.length>100||

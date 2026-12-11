@@ -1,5 +1,11 @@
 export const defaultBaseArmor=10
 export type RuleProfile={baseArmor:number,revision:number}
+export type ArmorSource={recordedArmor:number,includedArmor:number}
+export type ArmorProfile={source:ArmorSource|null,revision:number}
+
+export function normalizedBaseArmor(campaignBase:number,source:ArmorSource|null){
+  return source?source.recordedArmor-source.includedArmor:campaignBase
+}
 
 export type BossPhaseConfig={name:string,threshold:number,armorDelta:number}
 export type BossPhase=BossPhaseConfig & {active:boolean,triggered:boolean}
