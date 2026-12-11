@@ -51,9 +51,10 @@ export function Player() {
     setWorking(true)
     try {
       const res=await fetch('/api/player/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,name})})
+      if(invitation()!==code)return
       if(!res.ok)throw Error()
       history.replaceState(null,'','/player');setCode('');setMessage('')
-    } catch { setMessage('Beitritt fehlgeschlagen. Bitte Einladung prüfen.') }
+    } catch { if(invitation()===code)setMessage('Beitritt fehlgeschlagen. Bitte Einladung prüfen.') }
     finally { setWorking(false) }
   }
   return <div className="companion"><div className="companion-top"><a href="/">✧ Spieltisch</a><h1>Player Companion</h1></div>

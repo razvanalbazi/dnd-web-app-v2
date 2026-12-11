@@ -55,7 +55,22 @@ test('Kampagnen, Einladung, Zuweisung und Widerruf',async({page,browser})=>{
   await player.goto(link)
   await expect(player.getByLabel('Dein Spielername')).toBeVisible()
   await expect(player.getByRole('heading',{name:'Farn'})).toHaveCount(0)
+  const originalSession=await page.context().browser()!.newContext({storageState:await player.context().storageState(),baseURL:origin})
+  const newInvite=async()=>{const r=await page.request.post('/api/dm/campaigns/'+north.id+'/invite',{headers:{origin},data:{}});return (await r.json()).code}
+  const first=await newInvite(),second=await newInvite()
+  let unblock!:()=>void
+  const hold=new Promise<void>(resolve=>{unblock=resolve})
+  await player.route('**/api/player/join',async route=>{const response=await route.fetch();await hold;await route.fulfill({response})},{times:1})
+  await player.goto(origin+'/player#'+first)
+  await player.getByLabel('Dein Spielername').fill('Mira')
+  const sending=player.waitForRequest('**/api/player/join')
+  await player.getByRole('button',{name:'Speichern'}).click();await sending
+  await player.goto(origin+'/player#'+second)
+  const handled=player.waitForResponse('**/api/player/join');unblock();await handled
+  await expect(player.getByRole('button',{name:'Speichern'})).toBeEnabled()
+  expect(new URL(player.url()).hash.slice(1)===second).toBe(true)
   await page.getByRole('button',{name:'Zugang widerrufen'}).click()
-  await expect.poll(async()=>(await player.request.get('/api/player')).status()).toBe(401)
+  await expect.poll(async()=>(await originalSession.request.get('/api/player')).status()).toBe(401)
+  await originalSession.close()
  }finally{await player.close()}
 })
