@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { PlayerTurn } from './player-turn.js'
 import { attributes, type Details } from '../shared/sheet.js'
 
 type Sheet = { player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
@@ -65,6 +66,7 @@ export function Player() {
         <div className="hero-identity"><h2>{sheet.hero}</h2><p>{sheet.archetype ? sheet.archetype+' · ' : ''}Stufe {sheet.level}</p></div>
         <div className="vital"><span aria-hidden="true">♥</span> <strong>{sheet.hp}</strong> Lebenspunkte</div>
       </section>
+      <PlayerTurn key={sheet.campaign+sheet.hero}/>
       {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><dl className="score-grid">{attributes.map(key=>{
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>

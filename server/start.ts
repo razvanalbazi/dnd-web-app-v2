@@ -1,3 +1,4 @@
+import {playerTurns} from './player-turn.ts'
 import {sheets} from './sheets.ts'
 import {battles} from './battles.ts'
 import {projection} from './projection.ts'
@@ -69,6 +70,7 @@ if (db.prepare('PRAGMA user_version').get()?.user_version === 4) {
     COMMIT;`)
 }
 sheets(app, db)
+playerTurns(app, db)
 await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))
 app.addHook('onClose', async () => db.close())

@@ -1,9 +1,11 @@
+import {attackHits} from '../shared/combat.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
-type Fighter={id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[]}
-type Battle={fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
-type Input={action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string}
+type EnemyInput={name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
+type Fighter={startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[]}
+type Battle={acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
+type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
 export function battles(app:FastifyInstance,db:DatabaseSync){
  if(db.prepare('PRAGMA user_version').get()?.user_version===3)db.exec(`BEGIN;
@@ -27,17 +29,51 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
    const revision=battle?.revision??Number(last?.revision??0)
    if(revision!==b.revision){db.exec('ROLLBACK');return res.code(409).send()}
    if(b.action==='start'){
-    if(battle||!Array.isArray(b.heroes)||b.heroes.length!==2||new Set(b.heroes).size!==2||!Array.isArray(b.initiatives)||b.initiatives.length!==3||!b.initiatives.every(x=>integer(x,-20,50))||typeof b.enemy!=='string'||!b.enemy.trim()||b.enemy.length>100||!integer(b.hp,1,9999)||!integer(b.armor,1,50))throw new RangeError()
-    const fighters:Fighter[]=b.heroes.map((h,i)=>{if(typeof h!=='string')throw new RangeError();const row=db.prepare('SELECT name,hp FROM characters WHERE id=? AND campaign=?').get(h,id);if(!row)throw new RangeError();return {id:h,name:String(row.name),hp:Number(row.hp),armor:10,initiative:b.initiatives[i],hero:true}})
-    fighters.push({id:randomUUID(),name:b.enemy.trim(),hp:b.hp,armor:b.armor,initiative:b.initiatives[2],hero:false})
+    if(battle || !Array.isArray(b.heroes) || b.heroes.length<1 || b.heroes.length>12 ||
+       new Set(b.heroes).size!==b.heroes.length || !Array.isArray(b.initiatives))throw new RangeError()
+    const enemies=b.enemies===undefined
+      ? [{name:b.enemy,hp:b.hp,armor:b.armor,initiative:b.initiatives[b.heroes.length]}]
+      : b.enemies
+    if(!Array.isArray(enemies)||!enemies.length||enemies.length>12||
+       b.initiatives.length!==b.heroes.length+enemies.length||
+       !b.initiatives.every(value=>integer(value,-20,50)))throw new RangeError()
+    const validPortrait=(value:unknown)=>value==null||value==='wanderer'
+    if(b.heroPortraits!==undefined&&(!Array.isArray(b.heroPortraits)||b.heroPortraits.length!==b.heroes.length||!b.heroPortraits.every(validPortrait)))throw new RangeError()
+    const fighters:Fighter[]=b.heroes.map((h,i)=>{
+      if(typeof h!=='string')throw new RangeError()
+      const row=db.prepare('SELECT name,hp FROM characters WHERE id=? AND campaign=?').get(h,id)
+      if(!row)throw new RangeError()
+      const hp=Number(row.hp)
+      return {id:h,name:String(row.name),hp,startingHp:hp,armor:10,initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
+    })
+    for(const [i,enemy] of enemies.entries()){
+      if(!enemy||typeof enemy.name!=='string'||!enemy.name.trim()||enemy.name.length>100||
+        !integer(enemy.hp,1,9999)||!integer(enemy.armor,1,50)||enemy.initiative!==b.initiatives[b.heroes.length+i]||!validPortrait(enemy.portrait))throw new RangeError()
+      fighters.push({id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
+    }
     battle={fighters:fighters.sort((a,b)=>b.initiative-a.initiative),turn:0,round:1,revision,pending:null,log:['Begegnung begonnen.']}
    }else{
     if(!battle)throw new RangeError()
     const actor=battle.fighters[battle.turn],target=battle.fighters.find(f=>f.id===b.target)
     switch(b.action){
+     case 'player-actions':
+      if(typeof b.enabled!=='boolean')throw new RangeError()
+      battle.playerActionsEnabled=b.enabled
+      if(!b.enabled && battle.playerAttack?.origin==='player')battle.playerAttack.origin='dm'
+      battle.log.push(b.enabled?'Spieleraktionen freigegeben.':'Spieleraktionen durch die Spielleitung gesperrt.')
+      break
+     case 'initiative':
+      if(!target||!integer(b.amount,-20,50))throw new RangeError()
+      battle.acted??=battle.fighters.slice(0,battle.turn).map(f=>f.id)
+      target.initiative=b.amount
+      battle.fighters.sort((a,b)=>b.initiative-a.initiative)
+      battle.turn=battle.fighters.findIndex(f=>f.id===actor.id)
+      battle.log.push(target.name+' · Initiative korrigiert auf '+b.amount)
+      break
      case 'attack':{
       if(!target||target.id===actor.id||!integer(b.roll,1,20)||!integer(b.modifier,-20,20))throw new RangeError()
-      const hit=b.roll===20||(b.roll!==1&&b.roll+b.modifier>=target.armor)
+      const hit=attackHits(b.roll,b.modifier,target.armor)
+      battle.playerAttack={actor:actor.id,target:target.id,hit,origin:'dm'}
       battle.pending=hit?target.id:null;battle.log.push(actor.name+' → '+target.name+': '+b.roll+' + '+b.modifier+' = '+(b.roll+b.modifier)+(hit?' · Treffer':' · verfehlt'));break
      }
      case 'condition-add':
@@ -71,7 +107,11 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
      }
      case 'finish':battle.log.push('Begegnung abgeschlossen.');break
      case 'next':
-      battle.turn=(battle.turn+1)%battle.fighters.length;if(battle.turn===0)battle.round++
+      battle.acted??=battle.fighters.slice(0,battle.turn).map(f=>f.id)
+      battle.acted.push(actor.id)
+      const next=battle.fighters.findIndex(f=>!battle!.acted!.includes(f.id))
+      if(next<0){battle.round++;battle.acted=[];battle.turn=0}else battle.turn=next
+      delete battle.playerAttack
       battle.pending=null;battle.log.push('Am Zug: '+battle.fighters[battle.turn].name);break
      default:throw new RangeError()
     }

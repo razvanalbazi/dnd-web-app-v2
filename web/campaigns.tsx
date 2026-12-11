@@ -27,6 +27,24 @@ function Editor({label,hp,initial='',profile,save}:{label:string,hp?:number,init
 export function Campaigns(){
  const [list,setList]=useState<Named[]>([]),[active,setActive]=useState<Campaign>(),[link,setLink]=useState(''),[error,setError]=useState('')
  const [collapsed,setCollapsed]=useState(false)
+ const [currentSection,setCurrentSection]=useState('dm-library')
+ useEffect(()=>{
+  const sections=Array.from(document.querySelectorAll<HTMLElement>('.dm-content section[id]'))
+  let frame=0
+  function update(){
+   frame=0
+   const bottom=scrollY>0 && Math.ceil(scrollY+innerHeight)>=document.documentElement.scrollHeight
+   const section=bottom?sections.at(-1):sections.filter(el=>el.getBoundingClientRect().top<innerHeight*.27).at(-1)??sections[0]
+   if(section)setCurrentSection(section.id)
+  }
+  function schedule(){if(!frame)frame=requestAnimationFrame(update)}
+  const observer=new ResizeObserver(schedule)
+  sections.forEach(el=>observer.observe(el))
+  update()
+  window.addEventListener('scroll',schedule,{passive:true})
+  window.addEventListener('resize',schedule)
+  return ()=>{cancelAnimationFrame(frame);observer.disconnect();window.removeEventListener('scroll',schedule);window.removeEventListener('resize',schedule)}
+ },[active?.id])
  const base='/api/dm/campaigns'
  const selected=useRef(''),revision=useRef(0)
  async function refresh(id?:string){
@@ -61,7 +79,7 @@ export function Campaigns(){
     <span aria-hidden="true">☰</span><span className="rail-text">Navigation</span>
    </button>
    <nav id="dm-navigation" aria-label="Studio-Bereiche">
-    {pages.filter(item=>active||item.id==='dm-library').map(item=><a key={item.id} href={'#'+item.id} title={item.label} aria-label={item.label}>
+    {pages.filter(item=>active||item.id==='dm-library').map(item=><a key={item.id} href={'#'+item.id} title={item.label} aria-label={item.label} aria-current={currentSection===item.id?'location':undefined}>
      <span aria-hidden="true" className="rail-icon">{item.symbol}</span><span className="rail-text">{item.label}</span>
     </a>)}
    </nav>

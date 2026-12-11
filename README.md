@@ -29,3 +29,9 @@ Im DM Studio eine Kampagne öffnen, Charaktere anlegen und jedem Spieler einen e
 ## Charakterbogen
 
 Im DM Studio eine Kampagne öffnen und beim Anlegen oder Bearbeiten der Figur die freie Klasse und die Stufe wählen. Unter „Charakterbogen“ lassen sich sechs Attribute und eigene Fähigkeiten mit Beschreibung, Einsätzen und Erholung bearbeiten. „Ab kurzer Rast“ füllt die Einsätze bei beiden Rastarten auf, „Bei langer Rast“ ausschließlich bei langer Rast. Manuelle Ressourcen führt die Spielleitung selbst. Der zugewiesene Spieler sieht Werte, Modifikatoren und verbleibende Einsätze. Diese Einstellungen beschreiben den generischen Bogen; Regeltexte und Klassenvorlagen sind eigene Kampagneninhalte.
+
+## Flexible Begegnungen und Spielerzüge
+
+Die Spielleitung wählt ein bis zwölf verschiedene eigene Figuren und ein bis zwölf Gegner. Die Initiative stammt vom Tisch. Bei einer Korrektur im laufenden Kampf bleibt der aktuelle Teilnehmer am Zug. Bereits handelnde Teilnehmer werden innerhalb derselben Runde übersprungen. LP-Balken beziehen sich auf die beim Begegnungsbeginn gespeicherten LP. Die Porträtauswahl gilt für die jeweilige Begegnung.
+
+„Spieleraktionen freigeben“ erlaubt einer zugewiesenen, handlungsfähigen Figur in ihrem Zug einen Angriff auf einen lebenden Gegner. Ein physischer W20 und der Stärkemodifikator des Charakterbogens werden serverseitig gegen die Rüstungsklasse ausgewertet. Eine gewählte Fähigkeit kostet einen verfügbaren Einsatz. Bei einem Treffer wird der physisch gewürfelte Schaden separat eingegeben. Der DM kann die Freigabe entziehen, einen offenen Treffer übernehmen, LP korrigieren und den Zug wechseln. Zustandsmarker und Kampfprotokoll sind DM-privat.

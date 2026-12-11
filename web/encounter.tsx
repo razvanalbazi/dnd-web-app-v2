@@ -1,16 +1,23 @@
-import {useEffect, useState, type FormEvent} from 'react'
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {hp:number, initiative:number, hero:boolean, conditions?:string[]}
+type Fighter = Hero & {hp:number, initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {
   fighters:Fighter[]
   turn:number
   round:number
   revision:number
+  playerActionsEnabled?:boolean
   pending:string|null
   log:string[]
 }
 type BattleResponse = {battle:Battle|null, history:Battle[]}
+
+function PortraitField({label,name}:{label:string,name:string}){
+  return <label>{label}<select aria-label={label} name={name} defaultValue="">
+    <option value="">Standardsymbol</option><option value="wanderer">Wanderer</option>
+  </select></label>
+}
 
 function NumberField({label,name,value,min,max}:{
   label:string,name:string,value:number,min:number,max:number
@@ -24,44 +31,78 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
   const [ready,setReady]=useState(false)
   const [busy,setBusy]=useState(false)
   const [status,setStatus]=useState('')
+  const [syncError,setSyncError]=useState('')
   const [choice,setChoice]=useState('')
+  const [heroChoices,setHeroChoices]=useState<string[]|null>(null)
+  const [enemyCount,setEnemyCount]=useState(1)
+  const roster=heroChoices===null
+    ? heroes.slice(0,2).map(h=>h.id)
+    : heroChoices.filter(selected=>heroes.some(h=>h.id===selected))
+  const available=heroes.filter(h=>!roster.includes(h.id))
+  const revision=useRef(-1)
   const url='/api/dm/campaigns/'+id+'/battle'
+  const accept=useCallback((next:Battle|null,version:number,archive?:Battle[])=>{
+    if(version<revision.current)return
+    revision.current=version
+    setBattle(next)
+    if(archive)setHistory(archive)
+  },[])
 
-  async function readBattle():Promise<BattleResponse> {
+  const readBattle=useCallback(async ():Promise<BattleResponse> => {
     const response=await fetch(url)
     if(!response.ok)throw Error()
     return response.json()
-  }
+  },[url])
 
   useEffect(()=>{
-    let active=true
-    readBattle().then(data=>{
-      if(active){setBattle(data.battle);setHistory(data.history);setReady(true)}
-    }).catch(()=>{if(active)setStatus('Begegnung konnte nicht geladen werden.')})
-    return ()=>{active=false}
-  },[url])
+    let active=true,pending=false
+    async function refresh(){
+      if(pending)return
+      pending=true
+      try{
+        const data=await readBattle()
+        if(active){
+          accept(data.battle,data.battle?.revision??data.history[0]?.revision??0,data.history)
+          setReady(true)
+          setSyncError('')
+        }
+      }catch{if(active)setSyncError('Kampfstand konnte nicht aktualisiert werden.')}
+      finally{pending=false}
+    }
+    void refresh()
+    const timer=window.setInterval(()=>{if(!document.hidden)void refresh()},2000)
+    return ()=>{active=false;window.clearInterval(timer)}
+  },[readBattle,accept])
 
   async function submit(e:FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data=new FormData(e.currentTarget)
     const action=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value
     const number=(key:string)=>Number(data.get(key))
+    const enemies=data.getAll('enemy').map((name,index)=>({
+      name, hp:Number(data.getAll('hp')[index]), armor:Number(data.getAll('armor')[index]),
+      initiative:Number(data.getAll('enemyInitiative')[index]), portrait:data.getAll('enemyPortrait')[index]||null
+    }))
     const body={
       action, revision:battle?.revision??history[0]?.revision??0, requestId:crypto.randomUUID(),
-      heroes:data.getAll('hero'), initiatives:data.getAll('initiative').map(Number), enemy:data.get('enemy'),
+      heroes:data.getAll('hero'), heroPortraits:data.getAll('heroPortrait').map(value=>value||null), initiatives:[...data.getAll('initiative').map(Number),...enemies.map(e=>e.initiative)], enemies, enemy:data.get('enemy'),
       hp:number('hp'), armor:number('armor'), target:data.get('target'), roll:number('roll'),
-      modifier:number('modifier'), amount:number('amount'), reason:data.get('reason'), condition:data.get('condition')
+      modifier:number('modifier'), amount:number('amount'), reason:data.get('reason'), condition:data.get('condition'),
+      ...(action==='player-actions'?{enabled:!battle?.playerActionsEnabled}:{})
     }
     setBusy(true)
     try {
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
       if(!response.ok){
-        if(response.status===409){const latest=await readBattle();setBattle(latest.battle);setHistory(latest.history)}
+        if(response.status===409){const latest=await readBattle();accept(latest.battle,latest.battle?.revision??latest.history[0]?.revision??0,latest.history)}
         throw Error()
       }
       const result=await response.json()
-      setBattle(result.battle)
-      if(action==='finish')setHistory((await readBattle()).history)
+      accept(result.battle,result.revision??result.battle?.revision??body.revision)
+      if(action==='finish'){
+        const latest=await readBattle()
+        accept(latest.battle,latest.battle?.revision??latest.history[0]?.revision??0,latest.history)
+      }
       if(action==='start'||action==='next'||action==='finish')setChoice('')
       await changed()
       setStatus('')
@@ -72,7 +113,7 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
     }
   }
 
-  if(!ready)return <p role="status" className="dm-battle-status">{status}</p>
+  if(!ready)return <p role="status" className="dm-battle-status">{status||syncError}</p>
   const actor=battle?.fighters[battle.turn]
   const targets=battle?.fighters.filter(f=>f.id!==actor?.id)??[]
   const target=targets.find(f=>f.id===choice)??targets[0]
@@ -84,22 +125,39 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
   if(!battle||!actor)return <section className="dm-battle-setup dm-panel">
     <h3>Begegnung</h3>
     <form onSubmit={submit}>
-      <div className="dm-setup-fields">{[0,1].map(i=><div key={i} className="dm-fighter-input">
-        <label>Held {i+1}<select name="hero" required defaultValue={heroes[i]?.id}>
-          {heroes.map(h=><option key={h.id} value={h.id}>{h.name}</option>)}
-        </select></label>
-        <NumberField label={'Initiative Held '+(i+1)} name="initiative" value={0} min={-20} max={50}/>
-      </div>)}</div>
-      <div className="dm-enemy-input">
-        <label>Gegnername<input required name="enemy" maxLength={100}/></label>
-        <NumberField label="Initiative Gegner" name="initiative" value={0} min={-20} max={50}/>
-        <NumberField label="Gegner-LP" name="hp" value={10} min={1} max={9999}/>
-        <NumberField label="Gegner-Rüstungsklasse" name="armor" value={10} min={1} max={50}/>
-      </div>
+      <fieldset><legend>Helden</legend>
+        <div className="dm-setup-fields">{roster.map((selected,i)=><div key={i} className="dm-fighter-input">
+          <label>Held {i+1}<select name="hero" required value={selected} onChange={e=>setHeroChoices(roster.map((h,index)=>index===i?e.target.value:h))}>
+            {heroes.map(h=><option key={h.id} value={h.id} disabled={selected!==h.id&&roster.includes(h.id)}>{h.name}</option>)}
+          </select></label>
+          <NumberField label={'Initiative Held '+(i+1)} name="initiative" value={0} min={-20} max={50}/>
+          <PortraitField key={selected} name="heroPortrait" label={'Porträt Held '+(i+1)}/>
+        </div>)}</div>
+        <div className="dm-roster-controls">
+          <button type="button" disabled={busy||roster.length>=12||!available.length} onClick={()=>setHeroChoices([...roster,available[0].id])}>Held hinzufügen</button>
+          <button type="button" disabled={busy||roster.length<=1} onClick={()=>setHeroChoices(roster.slice(0,-1))}>Letzten Helden entfernen</button>
+        </div>
+      </fieldset>
+      <fieldset><legend>Gegner</legend>
+        {Array.from({length:enemyCount},(_,i)=>{
+          const suffix=i===0?'':' '+(i+1)
+          return <div key={i} className="dm-enemy-input">
+            <label>Gegnername{suffix}<input required name="enemy" maxLength={100}/></label>
+            <NumberField label={'Initiative Gegner'+suffix} name="enemyInitiative" value={0} min={-20} max={50}/>
+            <NumberField label={'Gegner-LP'+suffix} name="hp" value={10} min={1} max={9999}/>
+            <NumberField label={'Gegner-Rüstungsklasse'+suffix} name="armor" value={10} min={1} max={50}/>
+            <PortraitField name="enemyPortrait" label={'Porträt Gegner'+suffix}/>
+          </div>
+        })}
+        <div className="dm-roster-controls">
+          <button type="button" disabled={busy||enemyCount>=12} onClick={()=>setEnemyCount(count=>count+1)}>Gegner hinzufügen</button>
+          <button type="button" disabled={busy||enemyCount<=1} onClick={()=>setEnemyCount(count=>count-1)}>Letzten Gegner entfernen</button>
+        </div>
+      </fieldset>
       <p>Helden beginnen mit Rüstungsklasse 10. Initiative am Tisch würfeln und eintragen.</p>
-      <button disabled={busy||heroes.length<2} value="start">Begegnung beginnen</button>
+      <button disabled={busy||!roster.length} value="start">Begegnung beginnen</button>
     </form>
-    <p role="status">{status}</p>
+    <p role="status">{status||syncError}</p>
     {archive}
   </section>
 
@@ -112,9 +170,16 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
           return <li key={fighter.id} className={isActor?'current-fighter':''}>
             <button type="button" disabled={isActor||busy} aria-label={isActor?fighter.name+' am Zug':fighter.name+' als Ziel wählen'}
               aria-pressed={!isActor&&target?.id===fighter.id} onClick={()=>setChoice(fighter.id)}>
+              <span className="fighter-portrait" aria-hidden="true">{fighter.portrait==='wanderer'
+                ?<img src="/art/wanderer.webp" alt=""/>
+                :<span>{fighter.hero?'◇':'△'}</span>}</span>
               <span className="initiative-value" aria-label={'Initiative '+fighter.initiative}>{fighter.initiative}</span>
               <span className="fighter-name"><b>{fighter.name}</b><small>{isActor?'Am Zug':target?.id===fighter.id?'Ziel gewählt':fighter.hero?'Held':'Gegner'}</small></span>
-              <span className="fighter-hp">{fighter.hp} LP</span>
+              <span className="fighter-hp">{fighter.hp} LP
+                {typeof fighter.startingHp==='number' && fighter.startingHp>0&&<progress
+                  aria-label={'Lebenspunkte '+fighter.name} value={Math.min(fighter.hp,fighter.startingHp)} max={fighter.startingHp}
+                  title={fighter.hp+' LP · Begegnungsbeginn: '+fighter.startingHp+' LP'}/>}
+              </span>
             </button>
             {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.join(' · ')}</p>}
           </li>
@@ -153,10 +218,17 @@ export function Encounter({id, heroes, changed}:{id:string, heroes:Hero[], chang
           <NumberField label="Korrigierte LP" name="amount" value={0} min={0} max={9999}/>
           <label>Begründung<input required name="reason" maxLength={200}/></label>
           <button disabled={busy} value="correct">Korrektur speichern</button>
-        </form></details>
+        </form>
+          <form onSubmit={submit}><label>Teilnehmer für Initiative<select aria-label="Teilnehmer für Initiative" name="target">{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+            <NumberField label="Neue Initiative" name="amount" value={0} min={-20} max={50}/>
+            <button disabled={busy} value="initiative">Initiative aktualisieren</button></form>
+        </details>
+        <form onSubmit={submit}><button type="submit" disabled={busy} aria-pressed={!!battle.playerActionsEnabled} value="player-actions">
+          Spieleraktionen {battle.playerActionsEnabled?'freigegeben':'gesperrt'}
+        </button></form>
         <form onSubmit={submit}><button disabled={busy} value="finish">Begegnung abschließen</button></form>
       </div>
-      <p role="status">{status}</p>
+      <p role="status">{status||syncError}</p>
       {archive}
     </section>
   </>

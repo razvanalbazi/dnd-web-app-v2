@@ -1,0 +1,143 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+
+type Target = {id:string,name:string}
+type Turn =
+  | {phase:'inactive'|'waiting'}
+  | {phase:'done',actor:string,revision:number,hit?:boolean}
+  | {phase:'damage',actor:string,revision:number,pendingTarget:Target}
+  | {phase:'attack',actor:string,revision:number,sheetRevision:number,targets:Target[],modifier:number,
+      abilities:{name:string,index:number,remaining:number}[]}
+
+function scope(turn:Turn) {
+  if(!('actor' in turn))return turn.phase
+  return [turn.phase,turn.actor,turn.revision,turn.phase==='attack'?turn.sheetRevision:''].join(':')
+}
+
+export function PlayerTurn(){
+  const [turn,setTurn]=useState<Turn>({phase:'inactive'})
+  const [busy,setBusy]=useState(false)
+  const [notice,setNotice]=useState({scope:'',text:''})
+  const [reload,setReload]=useState(0)
+  const generation=useRef(0)
+  const inFlight=useRef(false)
+  const alive=useRef(false)
+  const latest=useRef('inactive')
+  const dirty=useRef(false)
+  const reconcile=useRef(false)
+  useEffect(()=>{
+    alive.current=true
+    return ()=>{alive.current=false}
+  },[])
+  useEffect(()=>{
+    const abort=new AbortController()
+    let reading=false
+    async function read(){
+      if(reading||inFlight.current)return
+      reading=true
+      const version=generation.current
+      try{
+        const res=await fetch('/api/player/turn',{signal:abort.signal})
+        if(!res.ok)throw Error()
+        const next:Turn=await res.json()
+        if(abort.signal.aborted || version!==generation.current)return
+        const current=scope(next)
+        if(reconcile.current){
+          reconcile.current=false
+          setNotice({scope:current,text:'Aktueller Spielstand geladen. Bitte vor einer neuen Aktion prüfen.'})
+        }else if(latest.current!==current){
+          setNotice({scope:current,text:dirty.current?'Spielstand geändert. Bitte die Eingabe erneut erfassen.':''})
+        }
+        if(latest.current!==current)dirty.current=false
+        latest.current=current
+        setTurn(next)
+      }catch{
+        if(!abort.signal.aborted && version===generation.current){
+          dirty.current=false
+          latest.current='inactive'
+          setTurn({phase:'inactive'})
+        }
+      }finally{reading=false}
+    }
+    void read()
+    const timer=setInterval(read,1600)
+    return ()=>{abort.abort();clearInterval(timer)}
+  },[reload])
+
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    if(inFlight.current || (turn.phase!=='attack' && turn.phase!=='damage'))return
+    const data=new FormData(event.currentTarget)
+    if(event.currentTarget.dataset.scope!==scope(turn) || latest.current!==scope(turn)){
+      setNotice({scope:latest.current,text:'Spielstand geändert. Bitte die Eingabe erneut erfassen.'})
+      return
+    }
+    const base={actor:turn.actor,revision:turn.revision,requestId:crypto.randomUUID()}
+    const ability=data.get('ability')
+    const body=turn.phase==='attack'
+      ? {...base,action:'attack',target:data.get('target'),roll:Number(data.get('roll')),sheetRevision:turn.sheetRevision,
+          ...(ability?{ability:Number(ability)}:{})}
+      : {...base,action:'damage',target:turn.pendingTarget.id,amount:Number(data.get('amount'))}
+    inFlight.current=true
+    generation.current++
+    setBusy(true)
+    dirty.current=false
+    const encoded=JSON.stringify(body)
+    const send=async()=>{
+      const response=await fetch('/api/player/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:encoded})
+      if(response.status>=500)throw Error()
+      const next:Turn|undefined=response.ok?await response.json():undefined
+      return {response,next}
+    }
+    setNotice({scope:scope(turn),text:'Wird bestätigt …'})
+    try{
+      const result=await send().catch(()=>{
+        if(!alive.current)throw Error()
+        setNotice({scope:scope(turn),text:'Antwort fehlt. Dieselbe Buchung wird geprüft …'})
+        return send()
+      })
+      if(!alive.current)return
+      const next=result.next
+      if(!next){
+        reconcile.current=true
+        latest.current='inactive'
+        setTurn({phase:'inactive'})
+        setNotice({scope:'inactive',text:result.response.status===409?'Der Zug hat sich geändert. Der Spielstand wird geladen.':'Aktion abgelehnt. Der Spielstand wird geladen.'})
+        return
+      }
+      latest.current=scope(next)
+      setTurn(next)
+      const confirmedHere='actor' in next && next.actor===body.actor && next.revision===body.revision+1
+      setNotice({scope:scope(next),text:confirmedHere?(body.action==='damage'?'Schaden bestätigt.':'Angriff bestätigt.'):''})
+    }catch{
+      if(!alive.current)return
+      reconcile.current=true
+      latest.current='inactive'
+      setTurn({phase:'inactive'})
+      setNotice({scope:'inactive',text:'Bestätigung ausstehend. Der Spielstand wird erneut geladen.'})
+    }finally{
+      setBusy(false)
+      inFlight.current=false
+      setReload(n=>n+1)
+    }
+  }
+
+  const current=scope(turn)
+  const message=notice.scope===current?notice.text:''
+  if(turn.phase==='inactive'&&!message)return null
+  return <section id="kampf" tabIndex={-1} className="player-panel"><h3>Kampf</h3>
+    {turn.phase==='waiting'&&<p>Warte auf deinen Zug.</p>}
+    {turn.phase==='done'&&<p>{turn.hit===false?'Angriff verfehlt. ':''}Deine Aktion für diesen Zug ist abgeschlossen.</p>}
+    {turn.phase==='attack'&&(turn.targets.length
+      ?<form key={current} data-scope={current} onChange={()=>{dirty.current=true}} onSubmit={submit}><fieldset disabled={busy}><legend>Dein Zug</legend>
+        <label>Gegnerziel<select name="target" required>{turn.targets.map(t=><option value={t.id} key={t.id}>{t.name}</option>)}</select></label>
+        <label>Physischer Angriffswurf<input type="number" name="roll" required min={1} max={20} inputMode="numeric"/></label>
+        <p>Stärkemodifikator {turn.modifier>=0?'+':''}{turn.modifier}</p>
+        {!!turn.abilities.length&&<label>Fähigkeit einsetzen<select name="ability" defaultValue=""><option value="">Grundangriff</option>{turn.abilities.map(a=><option key={a.index} value={a.index} disabled={a.remaining<1}>{a.name} ({a.remaining})</option>)}</select></label>}
+        <button>Angriff senden</button>
+      </fieldset></form>:<p>Kein Gegnerziel verfügbar.</p>)}
+    {turn.phase==='damage'&&<form key={current} data-scope={current} onChange={()=>{dirty.current=true}} onSubmit={submit}><fieldset disabled={busy}><legend>Treffer · {turn.pendingTarget.name}</legend>
+      <label>Physisch gewürfelter Schaden<input name="amount" type="number" min={0} max={9999} required inputMode="numeric"/></label>
+      <button>Schaden senden</button>
+    </fieldset></form>}
+    <p role="status">{message}</p></section>
+}
