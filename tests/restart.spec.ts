@@ -21,6 +21,15 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   const prefix='/api/dm/campaigns/'+id
   const profileOrder={name:'Wegkundige',specialization:'Passwacht',requestId:crypto.randomUUID()}
   const {id:profileId}=await(await post(prefix+'/class-profiles',profileOrder)).json()
+  const demoOrder={requestId:crypto.randomUUID(),partySize:5}
+  const demoResponse=await post('/api/dm/demo/ferry',demoOrder)
+  expect(demoResponse.ok()).toBe(true)
+  const demoReceipt=await demoResponse.json()
+  const demoPath='/api/dm/campaigns/'+demoReceipt.id
+  const demoEntry={requestId:crypto.randomUUID(),title:'Überfahrt beendet',text:'Die fünf Figuren erreichen das andere Ufer.'}
+  const demoEntryReceipt=await(await post(demoPath+'/chronicle',demoEntry)).json()
+  const demoBefore=await(await request.get(origin+demoPath+'/chronicle')).json()
+  expect(demoBefore.entries).toEqual(expect.arrayContaining([expect.objectContaining({id:demoEntryReceipt.id,title:demoEntry.title})]))
   const journalOrder={requestId:crypto.randomUUID(),title:'Erste Überfahrt',text:'Eine synthetische Reiseetappe.'}
   const journalReceipt=await(await post(prefix+'/chronicle',journalOrder)).json()
   expect(journalReceipt.id).toEqual(expect.any(String))
@@ -109,6 +118,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await post('/api/player/join',{name:'Veraltet',code:unused.code})).status()).toBe(403)
   await post('/api/login',{key:readFileSync(join(restored,'dm-key'),'utf8')})
   expect(await(await request.get(origin+'/api/dm/campaigns/'+importId+'/blueprint')).json()).toEqual(original)
+  expect(await(await post('/api/dm/demo/ferry',demoOrder)).json()).toEqual(demoReceipt)
+  expect(await(await request.get(origin+demoPath+'/chronicle')).json()).toEqual(demoBefore)
+  expect(await(await post(demoPath+'/chronicle',demoEntry)).json()).toEqual(demoEntryReceipt)
   const customCampaign=origin+'/api/dm/campaigns/'+customId
   expect(await(await request.get(customCampaign+'/blueprint')).json()).toEqual(customPlan)
   const customInventory=await(await request.get(customCampaign+'/items')).json()

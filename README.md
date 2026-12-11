@@ -8,6 +8,10 @@ Node.js 24 verwenden. Im Repository einmal `npm ci` ausführen, danach `npm star
 
 Beim ersten Start erzeugt der Server in `.data/` seine SQLite-Datenbank und einen privaten DM-Schlüssel. Auf dem Mac kopiert `pbcopy < .data/dm-key` den Schlüssel für die Anmeldung im DM Studio. Die Sitzung läuft nach acht Stunden ab. Abmelden widerruft sie sofort. Die Vorschau ist an die Loopback-Adresse gebunden.
 
+## Die Fähre am Nebelwehr spielen
+
+Im DM Studio unter „Kampagnen“ vier oder fünf Demofiguren wählen und „Demo-Kampagne anlegen“ öffnen. Jede Anlage erzeugt eine eigene Kampagne. Der private Spielleitfaden führt von der Ankunft bis zur Überfahrt. Die Spielleitung erstellt pro Person eine Einladung, weist nach dem Beitritt je eine Figur zu und öffnet bei Bedarf den Beamer über die Projektion. Figurenwerte, Gruppenbeute und Händler sind vorbereitet. Initiative, Angriffe und Schaden würfelt die Gruppe am Tisch. Szenen, Handout und Quest gibt die Spielleitung während der Partie einzeln frei.
+
 ## Prüfung
 
 - `npm run typecheck` prüft Server, Frontend und Tests.

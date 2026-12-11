@@ -31,7 +31,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const id=req.params.campaign
     const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
     if(!campaign)return res.code(404).send()
-    return {...campaign,characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=? ORDER BY rowid').all(id).map(row=>({...row,classProfile:profileFor(db,id,String(row.id))??null,details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
+    return {...campaign,...(db.prepare('SELECT 1 FROM ferry_demos WHERE campaign=?').get(id)?{demo:true}:{}),characters:db.prepare('SELECT id,name,hp,archetype,level FROM characters WHERE campaign=? ORDER BY rowid').all(id).map(row=>({...row,classProfile:profileFor(db,id,String(row.id))??null,details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
   })
   app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
     if(!name(req.body?.name))return res.code(400).send()

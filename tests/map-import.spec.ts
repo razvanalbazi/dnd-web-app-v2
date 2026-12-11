@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 
-const side=64
+const side=1024
 const colors=Array.from({length:16},(_,i)=>[40+i*9,200-i*7,65+i*8])
 
 async function syntheticPng(page:Page){
@@ -98,9 +98,13 @@ test('Privater Kartenimport und feldweise öffentliche Pixel bleiben getrennt',a
     await title.fill('Die vermessene Furt')
     await page.getByRole('button',{name:'Entwurf speichern',exact:true}).click()
     await page.getByText('Karte importieren und aufdecken',{exact:true}).click()
+    const png=await syntheticPng(page)
+    const start=performance.now()
     const upload=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname===own+'/map')
-    await page.getByLabel('Lokale PNG-Karte').setInputFiles({name:'Furt.png',mimeType:'image/png',buffer:await syntheticPng(page)})
-    expect((await upload).ok()).toBe(true)
+    await page.getByLabel('Lokale PNG-Karte').setInputFiles({name:'Furt.png',mimeType:'image/png',buffer:png})
+    const uploaded=await upload
+    expect(uploaded.ok()).toBe(true)
+    console.log('Kartenimport im lokalen Browser',JSON.stringify({width:side,height:side,pngBytes:png.length,requestBytes:uploaded.request().postDataBuffer()?.length,elapsedMs:Math.round(performance.now()-start)}))
     const {asset}=await layers()
     expect(typeof asset).toBe('string')
     const full=origin+own+'/map/'+asset
@@ -138,8 +142,9 @@ test('Privater Kartenimport und feldweise öffentliche Pixel bleiben getrennt',a
     await assertPixels(display,coveredAgain,[])
     await page.getByRole('button',{name:'A1',exact:true}).click()
     await expect.poll(async()=>(await layers()).mask).toBe(1)
+    const reopened=await revision(coveredAgain)
     await page.getByRole('button',{name:'A2',exact:true}).click()
-    const second=await revision(first)
+    const second=await revision(reopened)
     await assertPixels(display,second,[0,4])
     await denied(display.request.get(first))
     await display.reload()

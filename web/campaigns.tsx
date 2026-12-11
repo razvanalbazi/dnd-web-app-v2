@@ -1,3 +1,4 @@
+import {DemoStart,DemoGuide} from './ferry-demo.js'
 import {CampaignBook} from './campaign-book.js'
 import {QuestEditor} from './quests.js'
 import {Npcs} from './npcs.js'
@@ -15,7 +16,7 @@ import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Profile = {archetype:string,level:number}
 type Hero=Named & Profile & {hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
-type Campaign=Named & {characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
+type Campaign=Named & {demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  if(!response.ok)throw Error(response.status===401?'Sitzung abgelaufen.':response.status===409?'Figur gebunden. Im Kampf die DM-Korrektur verwenden oder die Zuweisung prüfen.':'Aktion fehlgeschlagen.')
@@ -76,6 +77,7 @@ export function Campaigns(){
  const characterCount=active?.characters.length ?? 0
  const pages=[
   {id:'dm-play',label:'Spielleitung',symbol:'◈'},
+  ...(active?.demo?[{id:'dm-demo-guide',label:'Spielleitfaden',symbol:'◇'}]:[]),
   {id:'dm-party',label:'Charaktere',symbol:'♧'},
   {id:'dm-inventory',label:'Gegenstände',symbol:'▧'},
   {id:'dm-shop',label:'Händler',symbol:'◇'},
@@ -114,6 +116,7 @@ export function Campaigns(){
       <Encounter id={active.id} heroes={active.characters} changed={()=>refresh(active.id)}/>
      </div>
     </section>
+    {active.demo&&<DemoGuide id={active.id}/>}
     <section id="dm-party" className="dm-admin-section"><h3>Charaktere</h3>
      <div className="dm-character-list">{active.characters.map(h=><div className="dm-character" key={h.id}>
       <Editor label={'Charakter: '+h.name} initial={h.name} hp={h.hp} profile={h}
@@ -124,11 +127,11 @@ export function Campaigns(){
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>
     <Npcs id={active.id}/>
-    <QuestEditor key={active.id} id={active.id}/>
+    <QuestEditor id={active.id}/>
     <HandoutEditor id={active.id}/>
     <Inventory id={active.id} characters={active.characters}/>
     <MerchantShop id={active.id}/>
-    <CampaignBook key={active.id} id={active.id}/>
+    <CampaignBook id={active.id}/>
     <section id="dm-access" className="dm-admin-section"><h3>Spielerzugänge</h3>
      <div className="dm-controls"><button onClick={()=>action(async()=>{const {code}=await api<{code:string}>(url+'/invite',{});if(selected.current===active.id)setLink(location.origin+'/player#'+code)})}>Einladung erstellen</button>
       <button onClick={()=>action(()=>refresh(active.id))}>Teilnehmer aktualisieren</button></div>
@@ -145,6 +148,7 @@ export function Campaigns(){
    <section id="dm-library" className="dm-admin-section"><h2>Kampagnen</h2>
     {collapsed&&list.length>0&&<div className="dm-controls">{list.map(c=><button key={c.id} onClick={()=>action(()=>choose(c.id))}>{c.name}</button>)}</div>}
     {active&&<Editor key={active.id} label="Kampagnenname" initial={active.name} save={async(name)=>{await api(url,{name});await refresh(active.id)}}/>}
+    <DemoStart onCreated={choose}/>
     <Editor label="Neue Kampagne" save={async(name)=>{const result=await api<Named>(base,{name});await choose(result.id)}}/>
    </section>
    <ContentStudio active={active} onCreated={choose}/>

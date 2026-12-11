@@ -12,7 +12,8 @@ test('Questfreigaben zeigen nur die bestätigte Fassung bis zum Widerruf',async(
   const post=(path:string,data:object)=>page.request.post(origin+path,{headers,data})
   const campaign=async(name:string)=>'/api/dm/campaigns/'+(await(await post('/api/dm/campaigns',{name})).json()).id
   const label='Furtrunde '+randomUUID().slice(0,6)
-  const own=await campaign(label),foreign=await campaign('Fremde Furtrunde'),path=own+'/quests'
+  const foreignLabel='Gegenrunde '+randomUUID().slice(0,6)
+  const own=await campaign(label),foreign=await campaign(foreignLabel),path=own+'/quests'
   const title='Brief an der Furt',text='Bringt den Brief zum Tor.',secret='Privater Abschlussentwurf'
   const guest=await browser.newPage(),outsider=await browser.newPage(),unassigned=await browser.newPage(),display=await browser.newPage()
   async function joinHero(p:Page,base:string,name:string,assigned:boolean){
@@ -127,5 +128,13 @@ test('Questfreigaben zeigen nur die bestätigte Fassung bis zum Widerruf',async(
     await expect(dm.getByText('Auftrag bestätigt.',{exact:true})).toBeVisible()
     await expect(dm.getByText('Keine Spielerfreigabe',{exact:true})).toBeVisible()
     expect(await playerQuests(guest)).toEqual([])
+    for(const target of [foreignLabel,label,foreignLabel,label]){
+      await page.getByRole('button',{name:target,exact:true}).click()
+      await expect(page.getByRole('heading',{name:target,exact:true})).toBeVisible()
+      await expect(dm).toHaveCount(1)
+      await expect(dm.getByLabel('Questbeschreibung',{exact:true})).toHaveCount(1)
+      if(target===label)await expect(dm.getByText(title,{exact:true})).toBeVisible()
+      else await expect(dm.getByText('Keine Quests angelegt.')).toBeVisible()
+    }
   }finally{await Promise.all([guest.close(),unassigned.close(),outsider.close(),display.close()])}
 })
