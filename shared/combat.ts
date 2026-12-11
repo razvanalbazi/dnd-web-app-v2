@@ -1,3 +1,6 @@
+export const defaultBaseArmor=10
+export type RuleProfile={baseArmor:number,revision:number}
+
 export type BossPhaseConfig={name:string,threshold:number,armorDelta:number}
 export type BossPhase=BossPhaseConfig & {active:boolean,triggered:boolean}
 

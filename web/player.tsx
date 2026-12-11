@@ -9,8 +9,8 @@ import { attributes, type Details } from '../shared/sheet.js'
 
 type Item = ItemTraits & {id:string,name:string,description:string,quantity:number,equipped:boolean}
 import {ClassFeatureList} from './class-profiles.js'
-import type {ClassFeatureStatus} from '../shared/combat.js'
-type Sheet = { classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
+import {defaultBaseArmor,effectiveArmor,type ClassFeatureStatus} from '../shared/combat.js'
+type Sheet = { baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -68,6 +68,7 @@ export function Player() {
   }
   const gear=gearBonuses(sheet?.inventory??[])
   const features=sheet?.classFeatures??[]
+  const baseArmor=sheet?.baseArmor??defaultBaseArmor
   const classArmor=features.reduce((sum,f)=>sum+(f.active?f.armor:0),0)
   return <div className="companion"><div className="companion-top"><a href="/">✧ Spieltisch</a><h1>Player Companion</h1></div>
     {code?<form className="join-card" onSubmit={join}><label>Dein Spielername<input name="name" maxLength={100} required/></label><button disabled={working}>Speichern</button></form>:sheet&&<>
@@ -80,7 +81,8 @@ export function Player() {
       <PublishedHandout handout={sheet.handout}/>
       {!!sheet.quests?.length&&<PlayerQuests quests={sheet.quests}/>}
       <PlayerTurn key={sheet.campaign+sheet.hero}/>
-      {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><p>Waffenbonus +{gear.attack} · Rüstungsklasse {10+gear.armor+classArmor}</p>{features.length>0&&<><h4>Klassenmerkmale</h4><ClassFeatureList features={features}/></>}<dl className="score-grid">{attributes.map(key=>{
+      {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><p>Waffenbonus +{gear.attack} · Rüstungsklasse {effectiveArmor({armor:baseArmor,equipmentArmor:gear.armor,classArmor})}</p>
+      <p>Basis aus Kampagnenregeln {baseArmor} · Ausrüstung +{gear.armor} · Klassenmerkmale +{classArmor}</p>{features.length>0&&<><h4>Klassenmerkmale</h4><ClassFeatureList features={features}/></>}<dl className="score-grid">{attributes.map(key=>{
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
       })}</dl></section>

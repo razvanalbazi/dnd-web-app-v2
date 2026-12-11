@@ -1,3 +1,4 @@
+import {ruleProfile} from './rule-profiles.ts'
 import {classArmorFor} from './class-profiles.ts'
 import {combatGear} from './equipment.ts'
 import {attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type BossPhaseConfig,type ConditionArmor} from '../shared/combat.ts'
@@ -42,12 +43,13 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
        !b.initiatives.every(value=>integer(value,-20,50)))throw new RangeError()
     const validPortrait=(value:unknown)=>value==null||value==='wanderer'
     if(b.heroPortraits!==undefined&&(!Array.isArray(b.heroPortraits)||b.heroPortraits.length!==b.heroes.length||!b.heroPortraits.every(validPortrait)))throw new RangeError()
+    const {baseArmor}=ruleProfile(db,id)
     const fighters:Fighter[]=b.heroes.map((h,i)=>{
       if(typeof h!=='string')throw new RangeError()
       const row=db.prepare('SELECT name,hp FROM characters WHERE id=? AND campaign=?').get(h,id)
       if(!row)throw new RangeError()
       const hp=Number(row.hp)
-      return {id:h,name:String(row.name),hp,startingHp:hp,armor:10,initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
+      return {id:h,name:String(row.name),hp,startingHp:hp,armor:baseArmor,initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
     })
     for(const [i,enemy] of enemies.entries()){
       if(!enemy||typeof enemy.name!=='string'||!enemy.name.trim()||enemy.name.length>100||

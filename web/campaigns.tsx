@@ -2,6 +2,7 @@ import {DemoStart,DemoGuide} from './ferry-demo.js'
 import {CampaignBook} from './campaign-book.js'
 import {QuestEditor} from './quests.js'
 import {Npcs} from './npcs.js'
+import {RuleProfileEditor} from './rule-profile.js'
 import {ClassProfiles} from './class-profiles.js'
 import {ContentStudio} from './blueprints.js'
 import {MerchantShop} from './shop.js'
@@ -15,9 +16,9 @@ import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Profile = {archetype:string,level:number}
-import type {ClassFeatureStatus} from '../shared/combat.js'
+import type {ClassFeatureStatus,RuleProfile} from '../shared/combat.js'
 type Hero=Named & Profile & {classFeatures:ClassFeatureStatus[],hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
-type Campaign=Named & {demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
+type Campaign=Named & {ruleProfile:RuleProfile,demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
  if(!response.ok)throw Error(response.status===401?'Sitzung abgelaufen.':response.status===409?'Figur gebunden. Im Kampf die DM-Korrektur verwenden oder die Zuweisung prüfen.':'Aktion fehlgeschlagen.')
@@ -149,6 +150,7 @@ export function Campaigns(){
    <section id="dm-library" className="dm-admin-section"><h2>Kampagnen</h2>
     {collapsed&&list.length>0&&<div className="dm-controls">{list.map(c=><button key={c.id} onClick={()=>action(()=>choose(c.id))}>{c.name}</button>)}</div>}
     {active&&<Editor key={active.id} label="Kampagnenname" initial={active.name} save={async(name)=>{await api(url,{name});await refresh(active.id)}}/>}
+    {active&&<RuleProfileEditor key={active.id} base={url} profile={active.ruleProfile} refresh={()=>refresh(active.id)}/>}
     <DemoStart onCreated={choose}/>
     <Editor label="Neue Kampagne" save={async(name)=>{const result=await api<Named>(base,{name});await choose(result.id)}}/>
    </section>
