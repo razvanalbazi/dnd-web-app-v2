@@ -10,6 +10,8 @@ Kleine vertikale Schnitte, nach jedem Schnitt starten und prüfen. Nicht alles a
 - [x] D (8f42c1b, tests/battle.spec.ts): DM erstellt Begegnung mit zwei Helden und mindestens einem Gegner; Initiative aus physischen Würfen eingeben, Ziel wählen, Angriffswurf und physischen Schaden erfassen, regelbasierte Auswertung, LP ändern, Zug getrennt wechseln. Spieleransicht aktualisiert. Aktionsprotokoll und DM-Korrektur. Keine geheimen Gegnerdaten übertragen.
 - [ ] E: Integrierter Ablauf, Tests für Kampagnentrennung, Zugriff, Reconnect, Persistenz, keine doppelte Mutation; DM + mehrere Spieler + Display per Playwright. Konsistentes Backup/Restore. Geräteprüfungen Mac/iPad/iPhone/Beamer separat; LAN und sichere Sitzung prüfen. Private Vorschau und Review. Praktische Tests dürfen unabhängige Entwicklung nicht blockieren, aber fehlende Nachweise bleiben offen.
 
+Technischer Stand E (7dfed5d): Typprüfung, Build und sieben Playwright-Tests auf dem Mac bestanden. tests/table.spec.ts prüft fünf getrennte Spieler-Browserkontexte gleichzeitig mit DM und Beamer. tests/restart.spec.ts startet die wiederhergestellte Datenbank, weist alte Zugänge ab und prüft den Wiederbeitritt. tests/tls.spec.ts prüft sichere Cookies mit einem lokalen Testzertifikat. Die TLS-Prüfung lief auf Loopback. Physische iPhone-/iPad-/Beamerprüfung, Rastermaß am Tisch und Zertifikatsvertrauen im echten WLAN sind offen.
+
 V0.1-Abnahme: Der DM kann mit zwei selbst erstellten Charakteren und einem Gegner einen kurzen Kampf mit realen Würfeln leiten, Spieler können beitreten und eigene Werte sehen, Beamer zeigt freigegebene Karte, nach Neustart kann Sitzung fortgesetzt werden. Zielgröße 4–5 Spieler früh testen. Ein vollständiger D&D-Regelsatz gehört noch nicht zu V0.1.
 
 ## Danach
