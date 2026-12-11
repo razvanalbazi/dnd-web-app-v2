@@ -1,10 +1,10 @@
 # Roadmap · einzige technische Aufgabenliste
 
-Status aller Punkte: geplant, nicht implementiert oder getestet. Lead Codex aktualisiert Status nach tatsächlicher Ausführung und verlinkt Commits/Tests. Keine frei geschätzten Prozente.
+Abgehakte Punkte sind implementiert und geprüft. Lead Codex aktualisiert Status nach tatsächlicher Ausführung und verlinkt Commits/Tests. Keine frei geschätzten Prozente.
 
 ## V0.1 – erster spielbarer Ablauf
 Kleine vertikale Schnitte, nach jedem Schnitt starten und prüfen. Nicht alles als einen großen Task delegieren.
-- [ ] A: Neues, isoliertes Repository scaffolden; gemeinsam startbarer React/Fastify-Build, SQLite-Migration, drei Routen, Smoke-Test, dokumentierte Befehle. Geschützten DM-Zugang anlegen, keine Default-Passwörter.
+- [x] A (9c1449f, npm run typecheck, npm run build, npm test): Neues, isoliertes Repository scaffolden; gemeinsam startbarer React/Fastify-Build, SQLite-Migration, drei Routen, Smoke-Test, dokumentierte Befehle. Geschützten DM-Zugang anlegen, keine Default-Passwörter.
 - [ ] B: DM kann Kampagne und einfache eigene Charaktere erstellen/öffnen/speichern. Zweite Kampagne getrennt; Neustart-Persistenz. Spieler tritt per Einladung bei, DM weist Charakter zu, eigene Werte sichtbar. Zugriff auf fremde Kampagne/Figur verweigert.
 - [ ] C: DM veröffentlicht eigene Beispielkarte; separate autorisierte Beameransicht empfängt Freigabe, nicht private Vorschau. Raster kalibrieren, Schwarzbild. Keine digitalen Tokens. Karte nur rechtmäßig verwenden. 
 - [ ] D: DM erstellt Begegnung mit zwei Helden und mindestens einem Gegner; Initiative aus physischen Würfen eingeben, Ziel wählen, Angriffswurf und physischen Schaden erfassen, regelbasierte Auswertung, LP ändern, Zug getrennt wechseln. Spieleransicht aktualisiert. Aktionsprotokoll und DM-Korrektur. Keine geheimen Gegnerdaten übertragen.
