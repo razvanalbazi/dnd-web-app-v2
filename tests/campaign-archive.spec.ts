@@ -1635,3 +1635,79 @@ test('Importierte Atmosphäre bleibt bis zur ausdrücklichen Beamer-Freigabe pri
     expect((await display.request.get(origin+first)).status()).toBe(404)
   }finally{await Promise.all([display.close(),visitor.close()])}
 })
+
+test('Kapitelstapel bleibt privat, speichert Fortschritt und legt optionale Quests nur als Entwurf an',async({page,browser})=>{
+  const hash=(message:string)=>createHash('sha256').update(message).digest('hex')
+  const scene={id:'Szene-Test',title:'Testlichtung',region:'Testbezirk',order:1,mode:'atmosphere',
+    image:hash('Testbild'),thumbnail:hash('Testbild'),animationGround:null,width:24,height:16,imageHasGrid:false,
+    grid:{columns:0,rows:0,cellWidthPixels:0,cellHeightPixels:0,origin:'oben links',kind:'Aus',coordinates:'Aus'},
+    gridClip:null,motion:[]}
+  const chapter={id:'Kapitel-Eins',name:'Erstes Testkapitel',enterLevel:1,milestoneLevel:2,entrySceneId:scene.id,sceneIds:[scene.id],
+    gmPages:[{page:4,text:'Vertraulicher Beispieltext der Spielleitung.'}]}
+  const quest={id:'Option-Test',chapterId:chapter.id,title:'Optionaler Testauftrag',optional:true,publishableByDefault:false,
+    encounterId:null,gmSourcePages:[4],npcIds:[],sceneIds:[scene.id]}
+  const object={id:'Objekt-Test',name:'Testbrief',type:'Dokument',inventoryType:'Handlungsobjekt',releaseState:'Privat',
+    sceneId:scene.id,sourceRef:'Testseiten 4–5',text:'Ein privater Text für den Test.'}
+  const story={id:'Handlung-Test',title:'Private Testhandlung',chapters:[chapter,{...chapter,id:'Kapitel-Zwei',name:'Zweites Testkapitel'}],
+    optionalQuests:[quest],storyObjects:[object],compendiumText:[{page:1,text:'Privater synthetischer Hintergrund.'}]}
+  const pack=(kind:string,key:string,value:unknown)=>{
+    const data=Buffer.from(JSON.stringify({version:1,[key]:value})),file=key+'.json'
+    const manifest={format:'spieltisch-'+kind+'-library',version:1,files:{[file]:{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}}}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:file,bytes:data}])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel',{exact:true}).fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Kapitelstapel Testkampagne'
+  const {id}=await (await page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})).json()
+  const base=origin+'/api/dm/campaigns/'+id,api=(path:string,data:object)=>page.request.post(base+path,{headers,data})
+  const bytes=pack('story','story',story),endpoint=base+'/story-archives'
+  expect(await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:bytes})).json())
+    .toMatchObject({added:0,conflicts:['Szene '+scene.id]})
+  const scenePack=pack('scene','scenes',[scene])
+  const prep=await (await page.request.post(base+'/scene-archives/preview',{headers:zipHeaders,data:scenePack})).json()
+  expect((await page.request.post(base+'/scene-archives/import',{headers:{...zipHeaders,'x-archive-ticket':prep.ticket},data:scenePack})).status()).toBe(200)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  await page.getByRole('link',{name:'Handlung',exact:true}).click()
+  await page.getByText('Kapitelbibliothek',{exact:true}).click()
+  const panel=page.getByRole('region',{name:'Kapitelstapel'})
+  await panel.getByLabel('Kapitelpaket ZIP').setInputFiles({name:'kapitel.zip',mimeType:'application/zip',buffer:bytes})
+  await panel.getByRole('button',{name:'Kapitelstapel prüfen'}).click()
+  await expect(panel.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect((await (await page.request.get(base+'/story-library')).json()).stories).toEqual([])
+  await panel.getByRole('button',{name:'Kapitelstapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toContainText('1 Kapitelpakete übernommen')
+  await page.getByText(chapter.name,{exact:true}).click()
+  await page.getByRole('button',{name:'Als aktuelles Kapitel setzen'}).click()
+  await expect(page.getByText(chapter.name+' · Aktives Kapitel',{exact:true})).toBeVisible()
+  expect((await api('/story-library/'+story.id+'/chapter',{chapter:'Kapitel-Zwei',revision:0})).status()).toBe(409)
+  const activeChapter=page.getByText(chapter.name+' · Aktives Kapitel',{exact:true}).locator('..')
+  await activeChapter.getByText('Spielleitungsseite 4',{exact:true}).click()
+  await expect(activeChapter.getByText(chapter.gmPages[0].text,{exact:true})).toBeVisible()
+  await page.getByText(quest.title,{exact:true}).click()
+  await page.getByRole('button',{name:'Privaten Questentwurf anlegen'}).click()
+  await expect(page.getByRole('region',{name:'Questverwaltung'}).getByRole('button',{name:quest.title+' bearbeiten'})).toBeVisible()
+  const repeat=await api('/story-library/'+story.id+'/quests/'+quest.id+'/draft',{})
+  expect(repeat.ok()).toBe(true)
+  expect((await (await page.request.get(base+'/quests')).json()).quests)
+    .toEqual([expect.objectContaining({id:(await repeat.json()).id,title:quest.title,text:'',published:null})])
+  const player=await browser.newPage({viewport:{width:390,height:844}})
+  try{
+    await api('/characters',{name:'Testfigur',hp:12})
+    const invite=await (await api('/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers,data:{name:'Testgast',code:invite.code}})).status()).toBe(204)
+    const session=await (await page.request.get(base)).json()
+    expect((await api('/members/'+session.members[0].id,{character:session.characters[0].id})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect(player.getByRole('heading',{name:'Testfigur',exact:true})).toBeVisible()
+    await expect(player.getByText(quest.title,{exact:true})).toHaveCount(0)
+    expect((await player.request.get(base+'/story-library')).status()).toBe(401)
+    await page.reload()
+    await page.getByRole('button',{name,exact:true}).click()
+    await page.getByText('Kapitelbibliothek',{exact:true}).click()
+    await expect(page.getByText(chapter.name+' · Aktives Kapitel',{exact:true})).toBeVisible()
+  }finally{await player.close()}
+})

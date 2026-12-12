@@ -50,6 +50,13 @@ function Directory({campaign}:{campaign:string}){
     }).catch(()=>{if(!controller.signal.aborted)setLoadError(true)})
     return ()=>controller.abort()
   },[url,refreshId,reload])
+  useEffect(()=>{
+    function draftAdded(event:Event){
+      if((event as CustomEvent<{campaign:string}>).detail?.campaign===campaign)setReload(value=>value+1)
+    }
+    window.addEventListener('spieltisch:quest-draft',draftAdded)
+    return ()=>window.removeEventListener('spieltisch:quest-draft',draftAdded)
+  },[campaign])
   async function send(command:Command){
     if(sending.current)return
     sending.current=true;setBusy(true);setPending(command)

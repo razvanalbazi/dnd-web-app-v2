@@ -1,3 +1,4 @@
+import {StoryLibrary} from './story-library.js'
 import {SceneLibrary} from './scene-library.js'
 import {PortraitStudio} from './portraits.js'
 import {DemoStart,DemoGuide} from './ferry-demo.js'
@@ -90,6 +91,7 @@ export function Campaigns(){
   {id:'dm-quests',label:'Quests',symbol:'◇'},
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
   {id:'dm-scenes',label:'Szenen',symbol:'▧'},
+  {id:'dm-story',label:'Handlung',symbol:'▥'},
   {id:'dm-chronicle',label:'Chronik',symbol:'▤'},
   {id:'dm-compendium',label:'Kompendium',symbol:'◇'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
@@ -135,6 +137,7 @@ export function Campaigns(){
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>
     <Npcs id={active.id}/>
+    <StoryLibrary key={active.id} campaign={active.id}/>
     <QuestEditor id={active.id}/>
     <HandoutEditor id={active.id}/>
     <section id="dm-scenes" className="dm-admin-section"><h3>Szenen</h3><SceneLibrary campaign={active.id}/></section>
