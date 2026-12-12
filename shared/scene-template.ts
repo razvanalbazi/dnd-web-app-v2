@@ -45,7 +45,8 @@ function readMotion(input:unknown):Motion{
       if(value.length>1024)return invalid()
       return value.map(entry=>geometry(entry,depth+1))
     }
-    return Object.fromEntries(Object.entries(record(value,[],geometryKeys)).map(([key,entry])=>[key,geometry(entry,depth+1)]))
+    const fields=record(value,[],geometryKeys)
+    return Object.fromEntries(geometryKeys.filter(key=>Object.hasOwn(fields,key)).map(key=>[key,geometry(fields[key],depth+1)]))
   }
   const motion:Motion={kind:text(row.kind,64)}
   for(const field of ['areas','clip','clipPaths'] as const)if(row[field]!==undefined){

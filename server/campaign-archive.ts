@@ -1,4 +1,4 @@
-import {sceneImportBatch} from './scene-library.ts'
+import {sceneImportBatch,SceneLibraryCapacity} from './scene-library.ts'
 import {readSceneTemplates} from '../shared/scene-template.ts'
 import {merchantImportBatch} from './merchant-batches.ts'
 import {readMerchantTemplates} from '../shared/merchant-template.ts'
@@ -387,7 +387,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Quellvorlagen weichen ab. Keine Vorlage wurde übernommen.'})
           return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
-          if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+          if(error instanceof InvalidArchive||error instanceof SceneLibraryCapacity)return res.code(400).send({error:error.message})
           throw error
         }
       })

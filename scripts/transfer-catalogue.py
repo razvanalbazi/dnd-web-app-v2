@@ -9,7 +9,7 @@ SCHEMA = 41
 TABLES = (
     "campaigns", "campaign_rules", "campaign_blueprints", "items", "blueprint_items",
     "blueprint_item_cards", "item_equipment", "class_profiles", "blueprint_class_sources",
-    "blueprint_specialization_sources", "campaign_media", "item_artwork", "npcs", "npc_import_sources", "enemy_import_sources", "enemy_portraits", "encounter_import_sources", "scene_import_sources",
+    "blueprint_specialization_sources", "campaign_media", "item_artwork", "npcs", "npc_import_sources", "enemy_import_sources", "enemy_portraits", "encounter_import_sources",
 )
 
 
@@ -96,6 +96,8 @@ def add_catalogue(db, source, campaign, apply):
         if db.execute("SELECT 1 FROM main.campaigns WHERE id=?", (campaign,)).fetchone():
             raise ValueError("Diese Kampagne ist bereits vorhanden. Der Zielstand bleibt erhalten.")
         verify_encounter_links(db, 'source', campaign)
+        if db.execute("SELECT 1 FROM source.scene_import_sources WHERE campaign=? LIMIT 1", (campaign,)).fetchone():
+            raise ValueError("Kampagnen mit Szenen bitte über einen Studio-Stand oder den Szenenstapel übernehmen.")
         if db.execute("SELECT 1 FROM source.merchant_import_sources WHERE campaign=? LIMIT 1", (campaign,)).fetchone():
             raise ValueError("Kampagnen mit Händlern bitte über einen Studio-Stand oder den Händlerstapel übernehmen.")
         counts = {}

@@ -1,9 +1,12 @@
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
-import type {SceneTemplate} from '../shared/scene-template.ts'
+import {readSceneTemplates,type SceneTemplate} from '../shared/scene-template.ts'
 import {MERCHANT_LIBRARY_SCHEMA_VERSION} from './merchant-batches.ts'
 
 export const SCENE_LIBRARY_SCHEMA_VERSION=41
+export const MAX_SCENE_LIBRARY_ROWS=256
+export const MAX_SCENE_LIBRARY_BYTES=6*1024*1024
+export class SceneLibraryCapacity extends Error {}
 
 export function migrateSceneLibrary(db:DatabaseSync){
   if(db.prepare('PRAGMA user_version').get()?.user_version!==MERCHANT_LIBRARY_SCHEMA_VERSION)return
@@ -29,8 +32,13 @@ export function sceneImportBatch(db:DatabaseSync,campaign:string,scenes:SceneTem
     for(const scene of scenes){
       const prior=saved.get(campaign,scene.id)
       if(!prior)pending.push(scene)
-      else if(prior.content===JSON.stringify(scene))unchanged++
+      else if(JSON.stringify(readSceneTemplates([JSON.parse(String(prior.content))])[0])===JSON.stringify(scene))unchanged++
       else conflicts.push(scene.id)
+    }
+    const capacity=db.prepare('SELECT count(*) AS rows,coalesce(sum(length(CAST(content AS BLOB))),0) AS bytes FROM scene_import_sources WHERE campaign=?').get(campaign)
+    if(pending.length+Number(capacity?.rows)>MAX_SCENE_LIBRARY_ROWS||
+      pending.reduce((bytes,scene)=>bytes+Buffer.byteLength(JSON.stringify(scene)),Number(capacity?.bytes))>MAX_SCENE_LIBRARY_BYTES){
+      throw new SceneLibraryCapacity('Die Szenenbibliothek überschreitet ihr Speicherbudget.')
     }
     if(confirm&&!conflicts.length){
       const insert=db.prepare('INSERT INTO scene_import_sources(campaign,source_id,content) VALUES(?,?,?)')

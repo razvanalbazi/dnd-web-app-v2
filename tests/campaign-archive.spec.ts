@@ -1371,7 +1371,7 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
       image:hash('Test-Bild'),thumbnail:hash('Test-Miniatur'),animationGround:hash('Test-Untergrund'),
       width:800,height:450,imageHasGrid:true,gridClip:'Manueller Rasterausschnitt',
       grid:{columns:12,rows:7,cellWidthPixels:66,cellHeightPixels:64.25,origin:'oben links',kind:'orthogonal',coordinates:'Zellen'},
-      motion:[{kind:'Testwasser',areas:[[[1,2],[4,2],[4,8]]],strength:0.65,asset:hash('Ebene')}]},
+      motion:[{kind:'Testwasser',areas:[[[1,2],[4,2],[4,8]],{paths:[[1,2]],width:4}],strength:0.65,asset:hash('Ebene')}]},
     {id:'Test-Landschaft',title:'Privater Testhimmel',region:'Testbezirk',order:1,mode:'atmosphere',
       image:hash('Test-Himmel'),thumbnail:hash('Test-Himmel-Miniatur'),animationGround:null,width:800,height:450,imageHasGrid:false,
       grid:{columns:0,rows:0,cellWidthPixels:0,cellHeightPixels:0,origin:'oben links',kind:'Aus',coordinates:'Aus'},
@@ -1425,7 +1425,8 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     const {code}=await (await page.request.post(base+'/invite',{headers,data:{}})).json()
     expect((await player.request.post(origin+'/api/player/join',{headers,data:{code,name:'Testgast'}})).status()).toBe(204)
     expect((await player.request.get(base+'/scene-library')).status()).toBe(401)
-    const again=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data})).json()
+    const reordered=pack([{...rows[0],motion:[{...rows[0].motion[0],areas:[[[1,2],[4,2],[4,8]],{width:4,paths:[[1,2]]}]}]},rows[1]])
+    const again=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:reordered})).json()
     expect(again).toMatchObject({added:0,unchanged:2,conflicts:[]})
   }finally{await Promise.all([display.close(),player.close()])}
 })

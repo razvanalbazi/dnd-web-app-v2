@@ -1,4 +1,5 @@
-import {SCENE_LIBRARY_SCHEMA_VERSION} from './scene-library.ts'
+import {readSceneTemplates} from '../shared/scene-template.ts'
+import {SCENE_LIBRARY_SCHEMA_VERSION,MAX_SCENE_LIBRARY_ROWS,MAX_SCENE_LIBRARY_BYTES} from './scene-library.ts'
 import {MERCHANT_LIBRARY_SCHEMA_VERSION} from './merchant-batches.ts'
 import {ENCOUNTER_LIBRARY_SCHEMA_VERSION} from './encounter-library.ts'
 import {ENEMY_PORTRAIT_SCHEMA_VERSION} from './enemy-portraits.ts'
@@ -93,7 +94,13 @@ function verify(db:DatabaseSync){
   db.prepare('SELECT campaign,source_id,merchant,maximum,after_encounter FROM merchant_offer_groups LIMIT 0').all()
   db.prepare('SELECT campaign,source_id,merchant,offer,limit_group FROM merchant_offer_sources LIMIT 0').all()
  }
- if(version>=SCENE_LIBRARY_SCHEMA_VERSION)db.prepare('SELECT campaign,source_id,content FROM scene_import_sources LIMIT 0').all()
+ if(version>=SCENE_LIBRARY_SCHEMA_VERSION){
+  if(db.prepare('SELECT 1 FROM scene_import_sources GROUP BY campaign HAVING count(*)>? OR sum(length(CAST(content AS BLOB)))>? LIMIT 1').get(MAX_SCENE_LIBRARY_ROWS,MAX_SCENE_LIBRARY_BYTES))throw Error('Szenensicherung überschreitet das Speicherbudget.')
+  for(const row of db.prepare('SELECT source_id,content FROM scene_import_sources').iterate()){
+   try{if(readSceneTemplates([JSON.parse(String(row.content))])[0].id!==row.source_id)throw Error()}
+   catch{throw Error('Ungültige Szenenvorlage in der Sicherung.')}
+  }
+ }
  if(version>=29){
   db.prepare('SELECT campaign,source_id,content FROM blueprint_class_sources LIMIT 0').all()
   db.prepare('SELECT campaign,source_id,class_source,profile,content FROM blueprint_specialization_sources LIMIT 0').all()
