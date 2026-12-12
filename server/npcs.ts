@@ -1,3 +1,4 @@
+import type {NpcReference} from '../shared/npc-reference.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
 import type {FastifyInstance} from 'fastify'
@@ -54,7 +55,12 @@ export function npcs(app:FastifyInstance,db:DatabaseSync){
   const exists=(id:string)=>db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id)
   app.get<{Params:Params}>(url,(req,res)=>{
     if(!exists(req.params.campaign))return res.code(404).send()
-    return {npcs:db.prepare('SELECT id,name,role,note,revision FROM npcs WHERE campaign=? ORDER BY name COLLATE NOCASE,id').all(req.params.campaign)}
+    return {npcs:db.prepare(`
+      SELECT n.id,n.name,n.role,n.note,n.revision,s.content FROM npcs n
+      LEFT JOIN npc_import_sources s ON s.npc=n.id AND s.campaign=n.campaign
+      WHERE n.campaign=? ORDER BY n.name COLLATE NOCASE,n.id
+    `).all(req.params.campaign).map(({content,...row})=>({...row,
+      ...(typeof content==='string'?{reference:JSON.parse(content) as NpcReference}:{})}))}
   })
   app.get<{Params:Params & {requestId:string}}>(url+'/requests/:requestId',(req,res)=>{
     res.header('Cache-Control','no-store')

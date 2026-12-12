@@ -1084,3 +1084,67 @@ test('Ein nativer Porträtstapel ergänzt Klassen und bleibt bis zur eigenen Fig
     expect((await player.request.get(playerUrl)).headers()['content-type']).toBe('image/jpeg')
   }finally{await player.close()}
 })
+
+test('Ein NSC-Stapel ergänzt private Dialogprofile, ohne spätere DM-Änderungen zu überschreiben',async({page,browser})=>{
+  const reference=(index:number)=>({
+    id:'NSC-Quelle-'+index,name:'Test-NSC '+index,kind:'Rolle',description:'Beschreibung '+index,roles:['Kontakt'],
+    region:'Testgebiet',chapter:1,locations:['Testort'],availability:'Tagsüber',dialogue:'Geschützter Testdialog '+index,
+    topics:['Gerücht'],notes:['Nur DM'],quantity:null,species:null,appearance:null,portraitReference:'Originalquelle',
+    combatReference:null,questReferences:['Offener-Verweis'],sources:[{label:'Dokument',reference:'Seite 4'}]
+  })
+  const archive=(records:ReturnType<typeof reference>[])=>{
+    const data=Buffer.from(JSON.stringify({version:1,npcs:records}))
+    const manifest={format:'spieltisch-npc-library',version:1,files:{'npcs.json':{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}}}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'npcs.json',bytes:data}])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Synthetische Bibliothek für NSC'
+  const create=(path:string,data:object)=>page.request.post(origin+path,{headers,data})
+  const {id}=await (await create('/api/dm/campaigns',{name})).json()
+  const base='/api/dm/campaigns/'+id,endpoint=origin+base+'/npc-archives'
+  const records=Array.from({length:42},(_,index)=>reference(index+1))
+  const bytes=archive(records)
+  const get=async()=>(await (await page.request.get(origin+base+'/npcs')).json()).npcs
+  expect((await page.request.post(endpoint+'/import',{headers:zipHeaders,data:bytes})).status()).toBe(409)
+  const invalid=await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:archive([records[0],records[0]])})
+  expect(invalid.status()).toBe(400)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  const panel=page.getByRole('region',{name:'NSC-Stapel'})
+  await panel.getByLabel('NSC-Paket ZIP').setInputFiles({name:'npcs.zip',mimeType:'application/zip',buffer:bytes})
+  await panel.getByRole('button',{name:'NSC-Stapel prüfen'}).click()
+  await expect(panel.getByText('42 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect(await get()).toEqual([])
+  await panel.getByRole('button',{name:'NSC-Stapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('42 NSC übernommen · 0 unverändert.')
+  const directory=page.getByRole('region',{name:'NSC-Verzeichnis'})
+  const edit=directory.getByRole('button',{name:'Test-NSC 1 bearbeiten',exact:true})
+  const row=edit.locator('xpath=ancestor::li[1]')
+  await row.getByText('Importierte NSC-Referenz',{exact:true}).click()
+  await expect(row.getByText(records[0].dialogue,{exact:true})).toBeVisible()
+  await edit.click()
+  await directory.getByLabel('NSC-Rolle').fill('Persönliche DM-Änderung')
+  await directory.getByRole('button',{name:'NSC speichern',exact:true}).click()
+  await expect(directory.getByText('NSC gespeichert.',{exact:true})).toBeVisible()
+  const prior=await get()
+  expect(prior).toHaveLength(42)
+  expect(prior.find((row:{name:string})=>row.name==='Test-NSC 1')).toMatchObject({role:'Persönliche DM-Änderung',revision:2})
+  await panel.getByRole('button',{name:'NSC-Stapel prüfen'}).click()
+  await expect(panel.getByText('0 neu · 42 unverändert · 0 Konflikte')).toBeVisible()
+  await panel.getByRole('button',{name:'NSC-Stapel übernehmen'}).click()
+  expect(await get()).toEqual(prior)
+  const alternate=await (await page.request.post(endpoint+'/preview',{
+    headers:zipHeaders,data:archive([{...records[0],dialogue:'Neue Quellrevision'}])
+  })).json()
+  expect(alternate).toEqual({added:0,unchanged:0,conflicts:[records[0].id]})
+  const guest=await browser.newPage()
+  try{
+    const {code}=await (await create(base+'/invite',{})).json()
+    expect((await guest.request.post(origin+'/api/player/join',{headers,data:{code,name:'Testgast im NSC-Test'}})).status()).toBe(204)
+    expect((await guest.request.get(origin+base+'/npcs')).status()).toBe(401)
+  }finally{await guest.close()}
+})

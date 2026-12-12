@@ -1,7 +1,9 @@
+import {ArchiveBatch} from './archive-batches.tsx'
+import type {NpcReference} from '../shared/npc-reference.ts'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 
 type Draft={name:string,role:string,note:string,id?:string,revision?:number}
-type Npc=Required<Draft>
+type Npc=Required<Draft>&{reference?:NpcReference}
 type Ticket=Draft & {requestId:string}
 type Receipt=Pick<Ticket,'requestId'|'id'|'revision'> & {fingerprint:string}
 function readReceipt(key:string):Receipt|null{
@@ -21,6 +23,30 @@ async function fingerprint(d:Ticket){
   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')
 }
 const empty:Draft={name:'',role:'',note:''}
+function NpcSource({source}:{source:NpcReference}){
+  return <details>
+    <summary>Importierte NSC-Referenz</summary>
+    <dl>
+      <div><dt>Quell-ID</dt><dd>{source.id}</dd></div>
+      <div><dt>Region und Kapitel</dt><dd>{source.region} · {source.chapter}</dd></div>
+      {source.species&&<div><dt>Herkunft</dt><dd>{source.species}</dd></div>}
+      {source.quantity!==null&&<div><dt>Anzahl</dt><dd>{source.quantity}</dd></div>}
+      {source.roles.length>0&&<div><dt>Rollen</dt><dd>{source.roles.join(', ')}</dd></div>}
+      {source.locations.length>0&&<div><dt>Orte</dt><dd>{source.locations.join(', ')}</dd></div>}
+      {source.availability&&<div><dt>Verfügbarkeit</dt><dd>{source.availability}</dd></div>}
+      {source.appearance&&<div><dt>Erscheinung</dt><dd>{source.appearance}</dd></div>}
+    </dl>
+    {source.dialogue&&<p className="item-rule-text">{source.dialogue}</p>}
+    {source.topics.length>0&&<><h5>Gesprächsthemen</h5><ul>{source.topics.map((line,index)=><li key={index}>{line}</li>)}</ul></>}
+    {source.notes.length>0&&<><h5>Spielleitungsnotizen</h5><ul>{source.notes.map((line,index)=><li key={index}>{line}</li>)}</ul></>}
+    {(source.portraitReference||source.combatReference||source.questReferences.length>0)&&<dl>
+      {source.portraitReference&&<div><dt>Porträtquelle</dt><dd>{source.portraitReference}</dd></div>}
+      {source.combatReference&&<div><dt>Kampfquelle</dt><dd>{source.combatReference}</dd></div>}
+      {source.questReferences.length>0&&<div><dt>Questquellen</dt><dd>{source.questReferences.join(', ')}</dd></div>}
+    </dl>}
+    {source.sources.length>0&&<dl>{source.sources.map((row,index)=><div key={index}><dt>{row.label}</dt><dd>{row.reference}</dd></div>)}</dl>}
+  </details>
+}
 function Directory({campaign}:{campaign:string}){
   const url='/api/dm/campaigns/'+encodeURIComponent(campaign)+'/npcs'
   const key='spieltisch.npcs.pending.'+campaign
@@ -45,7 +71,7 @@ function Directory({campaign}:{campaign:string}){
     if(!next)setTicket(null)
     try{if(next)sessionStorage.setItem(key,JSON.stringify(next));else sessionStorage.removeItem(key)}catch{/* In-memory ticket stays available. */}
   }
-  function edit(next:Draft){setDraft(next);setStatus('');setConflict(false)}
+  function edit({id,revision,name,role,note}:Draft){setDraft({id,revision,name,role,note});setStatus('');setConflict(false)}
   async function submit(e:FormEvent){
     e.preventDefault()
     if(sending.current||conflict)return
@@ -100,10 +126,11 @@ function Directory({campaign}:{campaign:string}){
     finally{setBusy(false)}
   }
   return <section id="dm-npcs" className="dm-admin-section" aria-label="NSC-Verzeichnis"><h3>NSC-Verzeichnis</h3>
+    <ArchiveBatch base={'/api/dm/campaigns/'+encodeURIComponent(campaign)} mode="npcs" onImported={()=>setRefresh(value=>value+1)}/>
     <div className="inventory-workbench"><div><h4>NSC dieser Kampagne</h4>
       {listError?<p role="alert">Liste konnte nicht geladen werden. <button onClick={()=>setRefresh(v=>v+1)}>Liste erneut laden</button></p>:
       rows.length?<ul className="inventory-stacks">{rows.map(n=><li key={n.id}><div><strong>{n.name}</strong><small>{n.role}</small></div>
-        <button disabled={busy||!!receipt} aria-label={n.name+' bearbeiten'} onClick={()=>edit(n)}>Bearbeiten</button></li>)}</ul>:<p>Keine NSC eingetragen.</p>}</div>
+        <button disabled={busy||!!receipt} aria-label={n.name+' bearbeiten'} onClick={()=>edit(n)}>Bearbeiten</button>{n.reference&&<NpcSource source={n.reference}/>}</li>)}</ul>:<p>Keine NSC eingetragen.</p>}</div>
       <form className="inventory-form" onSubmit={submit}><h4>{draft.id?'NSC bearbeiten':'Neuer NSC'}</h4><fieldset disabled={busy||!!ticket}>
         <label>NSC-Name<input required maxLength={100} value={draft.name} onChange={e=>setDraft({...draft,name:e.target.value})}/></label>
         <label>NSC-Rolle<input maxLength={100} value={draft.role} onChange={e=>setDraft({...draft,role:e.target.value})}/></label>
