@@ -1,4 +1,5 @@
-import {ENCOUNTER_LIBRARY_SCHEMA_VERSION,encounterLibrary,migrateEncounterLibrary} from './encounter-library.ts'
+import {MERCHANT_LIBRARY_SCHEMA_VERSION,merchantLibrary,migrateMerchants} from './merchant-batches.ts'
+import {encounterLibrary,migrateEncounterLibrary} from './encounter-library.ts'
 import {migrateEnemyPortraits,enemyPortraitRoutes} from './enemy-portraits.ts'
 import {enemyLibrary,migrateEnemyLibrary} from './enemy-batches.ts'
 import {migrateNpcLibrary} from './npc-batches.ts'
@@ -51,7 +52,7 @@ if(existsSync(dbPath)){
   try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
   finally{existing.close()}
 }
-if(!Number.isInteger(version)||version<0||version>ENCOUNTER_LIBRARY_SCHEMA_VERSION){
+if(!Number.isInteger(version)||version<0||version>MERCHANT_LIBRARY_SCHEMA_VERSION){
   throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
 }
 mkdirSync(dir,{recursive:true,mode:0o700})
@@ -119,6 +120,8 @@ migrateNpcLibrary(db)
 migrateEnemyLibrary(db)
 migrateEnemyPortraits(db)
 migrateEncounterLibrary(db)
+migrateMerchants(db)
+merchantLibrary(app,db)
 encounterLibrary(app,db)
 enemyPortraitRoutes(app,db)
 enemyLibrary(app,db)

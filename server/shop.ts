@@ -1,3 +1,4 @@
+import {remainingMerchantLimit} from './merchant-batches.ts'
 import {itemOperationAllowed,type ItemCardProfile} from '../shared/blueprint-item.ts'
 import { createHash,randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
@@ -103,8 +104,10 @@ function assigned(db:DatabaseSync,cookie=''){
 }
 function listOffers(db:DatabaseSync,campaign:string){
   return db.prepare(`SELECT o.id,o.item AS itemId,i.name,i.description,o.price,
-      ${remaining} AS stock,o.open
+      ${remaining} AS stock,o.open,json_extract(v.content,'$.name') AS merchant
     FROM shop_offers o JOIN items i ON o.campaign=i.campaign AND o.item=i.id
+    LEFT JOIN merchant_offer_sources m ON m.campaign=o.campaign AND m.offer=o.id
+    LEFT JOIN merchant_import_sources v ON v.campaign=m.campaign AND v.source_id=m.merchant
     WHERE o.campaign=? ORDER BY i.name COLLATE NOCASE,o.rowid`).all(campaign)
 }
 function services(db:DatabaseSync,campaign:string,publicOnly:boolean){
@@ -225,7 +228,7 @@ function purchase(db:DatabaseSync,cookie:string|undefined,b:Purchase,kind:'buy'|
     .get(b.offerId,who.campaign)
   if(!offer)throw new Refused(404)
   requireItemOperation(db,who.campaign,offer.item,'trade')
-  if(!offer.open||offer.price!==b.expectedPrice||Number(offer.available)<=0||goldFor(db,who.character)<b.expectedPrice)throw new Refused(409)
+  if(!offer.open||offer.price!==b.expectedPrice||Number(offer.available)<=0||remainingMerchantLimit(db,who.campaign,b.offerId)===0||goldFor(db,who.character)<b.expectedPrice)throw new Refused(409)
   db.prepare('INSERT INTO shop_purchases(campaign,member,request,character,offer,price) VALUES(?,?,?,?,?,?)')
     .run(who.campaign,who.member,b.requestId,who.character,b.offerId,b.expectedPrice)
   db.prepare('INSERT INTO inventory_grants(campaign,request,character,item,quantity) VALUES(?,?,?,?,1)')
@@ -252,7 +255,11 @@ export function shop(app:FastifyInstance,db:DatabaseSync){
       const who=assigned(db,req.headers.cookie)
       const offers=listOffers(db,who.campaign)
         .filter(o=>o.open===1&&Number(o.stock)>0)
-        .map(({id,name,description,price,stock})=>({id,name,description,price,stock}))
+        .flatMap(({id,name,description,price,stock,merchant})=>{
+          const limit=remainingMerchantLimit(db,who.campaign,String(id))
+          return limit===0?[]:[{id,name,description,price,stock:limit===null?stock:Math.min(Number(stock),limit),
+            ...(typeof merchant==='string'?{merchant}:{})}]
+        })
       return {...services(db,who.campaign,true),buyerScope:buyerScope(who.member),characterId:who.character,gold:goldFor(db,who.character),offers}
     })}catch(e){if(e instanceof Refused)return res.code(e.status).send();throw e}
   })

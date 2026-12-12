@@ -1237,7 +1237,7 @@ test('Importierte Gegner bleiben private Varianten mit editierbaren Startwerten 
   }finally{await guest.close()}
 })
 
-test('Eine importierte Begegnung validiert ihre Besetzung und hält Kampfobjekte im privaten DM-Kampf',async({page,browser})=>{
+test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',async({page,browser})=>{
   const enemy={id:'Begegnungs-Wache',name:'Synthetische Wache',kind:'Wache',region:'Testbezirk',location:null,status:'Entwurf',
     mechanics:['Manuelle Regel'],execution:'Manuell',portraitReference:null,sources:[],
     variants:[{partySize:null,hp:12,armor:11,values:[]},{partySize:5,hp:20,armor:14,values:[]}]}
@@ -1294,10 +1294,72 @@ test('Eine importierte Begegnung validiert ihre Besetzung und hält Kampfobjekte
   expect(battle.encounter).toMatchObject({sourceId:encounter.id,partySize:5,objects:[{hp:2,hpMax:6}]})
   const invalid=await api('/battle',{action:'object-hp',requestId:randomUUID(),revision:battle.revision,target:battle.encounter.objects[0].instance,amount:7,reason:'Obergrenze'})
   expect(invalid.status()).toBe(400)
+  const sourceNpc={id:'Markt-Nsc-Test',name:'Testweberin',kind:'Händler',description:'Testbeschreibung',roles:['Handel'],
+    region:'Testbezirk',chapter:1,locations:['Tor'],availability:'Tagsüber',dialogue:'Geschützt',
+    topics:[],notes:[],quantity:null,species:null,appearance:null,portraitReference:null,
+    combatReference:null,questReferences:[],sources:[]}
+  const importBatch=async(kind:string,buffer:Buffer)=>{
+    const endpoint=base+'/'+kind+'-archives'
+    const plan=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:buffer})).json()
+    expect(plan).toMatchObject({conflicts:[],ticket:expect.any(String)})
+    expect((await page.request.post(endpoint+'/import',{headers:{...zipHeaders,'x-archive-ticket':plan.ticket},data:buffer})).status()).toBe(200)
+  }
+  await importBatch('npc',pack('npc','npcs',sourceNpc))
+  const items=[1,2,3].map(card)
+  await importBatch('item',zip(members({version:3,items,recipes:[]})))
+  const offers=items.map((item,index)=>({id:'Quelle:Testangebot-'+index,itemId:item.id,price:2,stock:2,availability:'',
+    groupId:index?'Kauflimit':null,condition:index?'Freigabe nach Begegnung':null,legacyIds:['Historisch:'+index]}))
+  const merchant={id:'Markt-Test',name:'Teststand',npcId:sourceNpc.id,sceneId:encounter.mapSource,services:['Manueller Testdienst'],
+    upgrades:[{fromRank:0,toRank:1,feeGold:3,materialId:items[0].id,materialCount:1}],
+    groups:[{id:'Kauflimit',afterEncounter:encounter.id,maximum:1}],offers}
+  const marketArchive=pack('merchant','merchants',merchant)
   const guest=await browser.newPage()
   try{
     const {code}=await (await api('/invite',{})).json()
     expect((await guest.request.post(origin+'/api/player/join',{headers,data:{code,name:'Gast im Begegnungstest'}})).status()).toBe(204)
     expect((await guest.request.get(base+'/encounter-library')).status()).toBe(401)
+    const state=await get('')
+    const characterId=state.characters[0].id
+    expect((await api('/members/'+state.members[0].id,{character:characterId})).status()).toBe(204)
+    for(const action of ['gold-add','gold-give'])expect((await api('/treasury',{action,requestId:randomUUID(),quantity:8,
+      ...(action==='gold-give'?{characterId}:{})})).status()).toBe(204)
+    const shop=async()=>(await (await guest.request.get(origin+'/api/player/shop')).json())
+    await page.getByText('Händlerbibliothek',{exact:true}).click()
+    const market=page.getByRole('region',{name:'Händlerstapel'})
+    const file=market.getByLabel('Händlerpaket ZIP')
+    await file.setInputFiles({name:'haendler.zip',mimeType:'application/zip',
+      buffer:pack('merchant','merchants',{...merchant,npcId:'Keine-Vorlage'})})
+    await market.getByRole('button',{name:'Händlerstapel prüfen'}).click()
+    await expect(market.getByText('0 neu · 0 unverändert · 1 Konflikte')).toBeVisible()
+    await file.setInputFiles({name:'haendler.zip',mimeType:'application/zip',buffer:marketArchive})
+    await market.getByRole('button',{name:'Händlerstapel prüfen'}).click()
+    await expect(market.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+    expect((await get('/shop')).offers).toEqual([])
+    await market.getByRole('button',{name:'Händlerstapel übernehmen'}).click()
+    await expect(market.getByRole('status')).toContainText('1 Händler übernommen')
+    await expect(page.getByText('Teststand · 3 Angebote',{exact:true})).toBeVisible()
+    await page.getByText('Teststand · 3 Angebote',{exact:true}).click()
+    await expect(page.getByText('Manueller Testdienst',{exact:true})).toBeVisible()
+    expect((await guest.request.get(base+'/merchant-library')).status()).toBe(401)
+    expect((await shop()).offers).toEqual([])
+    await page.getByRole('button',{name:'Verfügbare Angebote freigeben'}).click()
+    await expect.poll(async()=>(await shop()).offers.length).toBe(1)
+    expect((await shop()).offers[0]).toMatchObject({name:items[0].name,merchant:merchant.name})
+    expect((await api('/battle',{action:'finish',requestId:randomUUID(),revision:battle.revision})).status()).toBe(200)
+    await page.getByRole('button',{name:'Verfügbare Angebote freigeben'}).click()
+    await expect.poll(async()=>(await shop()).offers.length).toBe(3)
+    const {buyerScope,offers:openOffers}=await shop()
+    const gated=openOffers.filter((entry:{name:string})=>entry.name!==items[0].name)
+    expect(gated.map((entry:{stock:number})=>entry.stock)).toEqual([1,1])
+    const orders=gated.map((entry:{id:string})=>({characterId,buyerScope,offerId:entry.id,expectedPrice:2,requestId:randomUUID()}))
+    const purchase=(data:typeof orders[number])=>guest.request.post(origin+'/api/player/shop/buy',{headers,data})
+    const results=await Promise.all(orders.map(purchase))
+    expect(results.map(r=>r.status()).sort()).toEqual([204,409])
+    expect((await purchase(orders[results.findIndex(r=>r.status()===204)])).status()).toBe(204)
+    expect((await shop()).gold).toBe(6)
+    expect((await shop()).offers).toHaveLength(1)
+    const retry=await (await page.request.post(base+'/merchant-archives/preview',{headers:zipHeaders,data:marketArchive})).json()
+    expect(retry).toMatchObject({added:0,unchanged:1,conflicts:[]})
+    expect((await get('/shop')).offers).toHaveLength(3)
   }finally{await guest.close()}
 })

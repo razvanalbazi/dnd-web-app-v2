@@ -1,9 +1,11 @@
+import type {MerchantTemplate} from '../shared/merchant-template.ts'
+import {ArchiveBatch} from './archive-batches.js'
 import {useCallback,useEffect,useState,type FormEvent} from 'react'
 import {useOrder} from './shop-requests.js'
 import {MerchantServices,PlayerServices,type Services,type Holding} from './shop-services.js'
 
 type Item = {id:string,name:string}
-type Offer = Item & {description:string,price:number,stock:number}
+type Offer = Item & {description:string,price:number,stock:number,merchant?:string}
 type Merchant = Services & {items:Item[],offers:(Offer & {itemId:string,open:boolean})[]}
 type Catalogue = Services & {characterId:string,buyerScope:string,gold:number,offers:Offer[]}
 type Order =
@@ -42,6 +44,57 @@ function useCatalogue<T>(load:(signal:AbortSignal)=>Promise<T>) {
   return {data,error,refresh}
 }
 
+function MerchantLibrary({base,onRelease}:{base:string,onRelease:()=>void}){
+  const [merchants,setMerchants]=useState<MerchantTemplate[]>([])
+  const [busy,setBusy]=useState(false)
+  const [status,setStatus]=useState('')
+  const reload=useCallback(async(signal:AbortSignal)=>{
+    try{
+      const data=await read<{merchants:MerchantTemplate[]}>(base+'/merchant-library',signal)
+      if(!signal.aborted)setMerchants(data.merchants)
+    }catch{if(!signal.aborted)setStatus('Händlerbibliothek konnte nicht geladen werden.')}
+  },[base])
+  useEffect(()=>{
+    const controller=new AbortController()
+    void reload(controller.signal)
+    return ()=>controller.abort()
+  },[reload])
+  async function release(id:string,open:boolean){
+    setBusy(true);setStatus('')
+    try{
+      const response=await fetch(base+'/merchant-library/'+encodeURIComponent(id)+'/release',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({open})
+      })
+      if(!response.ok)throw Error()
+      const result=await response.json() as {open:number,total:number}
+      setStatus(open?result.open+' von '+result.total+' Angeboten freigegeben.':'Angebote geschlossen.')
+      onRelease()
+    }catch{setStatus('Die Freigabe konnte nicht bestätigt werden.')}
+    finally{setBusy(false)}
+  }
+  return <details className="inventory-form">
+    <summary>Händlerbibliothek</summary>
+    <ArchiveBatch base={base} mode="merchants" onImported={()=>{void reload(new AbortController().signal);onRelease()}}/>
+    {merchants.map(merchant=><details key={merchant.id}>
+      <summary>{merchant.name} · {merchant.offers.length} Angebote</summary>
+      {merchant.services.map((service,index)=><p key={index}>{service}</p>)}
+      {merchant.upgrades.length>0&&<><h4>Aufwertungsvorgaben zur manuellen Auswertung</h4>
+        <ul>{merchant.upgrades.map((upgrade,index)=><li key={index}>
+          Rang {upgrade.fromRank} auf {upgrade.toRank} · {upgrade.feeGold} Gold · {upgrade.materialCount} × {upgrade.materialId}
+        </li>)}</ul></>}
+      {merchant.groups.map(group=><p key={group.id}>Gemeinsam auf {group.maximum} Käufe begrenzt. Freigabe nach Begegnung {group.afterEncounter}.</p>)}
+      {merchant.offers.some(offer=>offer.availability||offer.condition)&&<details><summary>Hinweise zu Angeboten</summary><ul>
+        {merchant.offers.filter(offer=>offer.availability||offer.condition).map(offer=><li key={offer.id}>{offer.itemId} · {offer.availability}{offer.condition&&' · '+offer.condition}</li>)}
+      </ul></details>}
+      {merchant.offers.length>0&&<>
+        <button type="button" disabled={busy} onClick={()=>void release(merchant.id,true)}>Verfügbare Angebote freigeben</button>
+        <button type="button" disabled={busy} onClick={()=>void release(merchant.id,false)}>Alle Angebote schließen</button>
+      </>}
+    </details>)}
+    <p role="status">{status}</p>
+  </details>
+}
+
 function MerchantControls({campaign}:{campaign:string}){
   const base='/api/dm/campaigns/'+encodeURIComponent(campaign)
   const load=useCallback(async(signal:AbortSignal):Promise<Merchant>=>{
@@ -67,6 +120,7 @@ function MerchantControls({campaign}:{campaign:string}){
   return <section id="dm-shop" className="dm-admin-section" aria-label="Händler">
     <div className="dm-panel-heading"><h3>Händler</h3><button type="button" onClick={refresh}>Angebote aktualisieren</button></div>
     {error&&<p role="alert">{error}</p>}
+    <MerchantLibrary base={base} onRelease={refresh}/>
     <form className="inventory-form" onSubmit={open}>
       <fieldset disabled={create.busy||!!create.pending}>
         <label>Handelsware<select required value={selected?.id??''} onChange={e=>setItemId(e.target.value)}>
@@ -119,7 +173,7 @@ function CustomerOrders({data,holdings,refresh,onPurchase}:{data:Catalogue,holdi
   }
   return <><p>Verfügbar: {data.gold} Gold</p>
     {data.offers.length?<ul className="inventory-stacks">{data.offers.map(offer=><li key={offer.id}>
-      <div><strong>{offer.name}</strong><small>{offer.price} Gold · Bestand {offer.stock}</small><p>{offer.description}</p></div>
+      <div><strong>{offer.name}</strong><small>{offer.price} Gold · Bestand {offer.stock}</small>{offer.merchant&&<small>{offer.merchant}</small>}<p>{offer.description}</p></div>
       <button type="button" aria-label={offer.name+' kaufen'} disabled={!!buy.pending||buy.busy||offer.stock<1||offer.price>data.gold}
         onClick={()=>purchase({characterId,buyerScope,offerId:offer.id,expectedPrice:offer.price})}>Kaufen</button>
     </li>)}</ul>:<p>Zurzeit keine offenen Angebote.</p>}

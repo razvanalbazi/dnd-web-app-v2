@@ -39,10 +39,19 @@ class TransferTest(unittest.TestCase):
                     db.execute(f"CREATE TABLE {table}(campaign TEXT REFERENCES campaigns(id),content BLOB{uniqueness})")
                     content = json.dumps({"variants": [{"partySize": 5, "roster": [{"enemyId": "enemy"}]}]})                         if table == "encounter_import_sources" else b"synthetic " + campaign.encode()
                     db.execute(f"INSERT INTO {table} VALUES(?,?)", (campaign, content))
+            db.execute("CREATE TABLE merchant_import_sources(campaign TEXT REFERENCES campaigns(id))")
             for table in ("sessions", "dm_credential", "members", "characters", "character_portraits", "item_artwork_releases", "scenes"):
                 db.execute(f"CREATE TABLE {table}(content BLOB)")
                 db.execute(f"INSERT INTO {table} VALUES(?)", (b"synthetic " + campaign.encode(),))
         return path
+
+    def test_transfer_refuses_to_drop_merchant_catalogue(self):
+        with sqlite3.connect(self.source) as db:
+            db.execute("INSERT INTO merchant_import_sources VALUES('bundle')")
+        before = self.target.read_bytes()
+        with self.assertRaisesRegex(ValueError, "Händlerstapel"):
+            CATALOGUE.transfer(self.source, self.target, None)
+        self.assertEqual(self.target.read_bytes(), before)
 
     def test_preview_backup_and_ownership(self):
         before = self.target.read_bytes()
