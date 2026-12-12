@@ -1,3 +1,5 @@
+import {atmosphereAssets,atmosphereMedia,clearAtmosphereDraft,prepareAtmosphere,publishAtmosphere} from './atmosphere-projection.ts'
+import {sourceItemId} from '../shared/blueprint-item.ts'
 import {mapDraft,mapRevision,mapRoutes,publishMap} from './map-images.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
@@ -33,14 +35,15 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
   const handout=db.prepare('SELECT title AS published,body AS text FROM display_handouts WHERE campaign=?').get(id)
   if(handout)return {black:0,mode:'handout',...handout}
   if(!row.published||!validMode(row.mode))return {black:true}
-  const revision=row.mode==='map'?mapRevision(db,id):null
+  const revision=row.mode==='map'?mapRevision(db,id):atmosphereAssets(db,id).revision
   return row.mode==='map'?{...(revision?{revision}:{}),published:row.published,mode:row.mode,grid:row.grid,black:0}
-    :{published:row.published,mode:row.mode,black:0}
+    :{...(revision?{revision}:{}),published:row.published,mode:row.mode,black:0}
  }
  const send=(id:string)=>{for(const [stream,campaign] of listeners)if(id===campaign)stream.write('data: '+JSON.stringify(snapshot(id))+'\n\n')}
  mapRoutes(app,db,send)
+ atmosphereMedia(app,db)
  const endpoint='/api/dm/campaigns/:campaign/projection'
- type Route={Params:{campaign:string},Body:{text?:string,revision?:number,asset?:string|null,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
+ type Route={Params:{campaign:string},Body:{text?:string,revision?:number,asset?:string|null,source?:string,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
  app.get<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
@@ -48,7 +51,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
   const mode=row?.mode==='atmosphere'?'atmosphere':'map'
   const drafts={map:row?.draft??'',atmosphere:row?.atmosphere??''}
   const projected=db.prepare('SELECT title FROM display_handouts WHERE campaign=?').get(id)
-  return {layers:mapDraft(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
+  return {layers:mapDraft(db,id),atmosphereAssets:atmosphereAssets(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
  })
  app.post<Route>(endpoint,{bodyLimit:24576},(req,res)=>{
   const id=req.params.campaign
@@ -66,6 +69,14 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
    case 'draft':
     if(typeof body.title!=='string'||!body.title.trim()||body.title.length>100)return res.code(400).send()
     if(!db.prepare(`UPDATE scenes SET ${column}=? WHERE campaign=? AND mode=?`).run(body.title.trim(),id,mode).changes)return res.code(409).send()
+    return res.code(204).send()
+   case 'stage-atmosphere':
+    if(!sourceItemId(body.source))return res.code(400).send()
+    if(!prepareAtmosphere(db,id,body.source))return res.code(409).send()
+    return res.code(204).send()
+   case 'detach-atmosphere':
+    if(mode!=='atmosphere')return res.code(400).send()
+    clearAtmosphereDraft(db,id)
     return res.code(204).send()
    case 'handout':{
     if(typeof body.title!=='string'||typeof body.text!=='string'||!Number.isSafeInteger(body.revision))return res.code(400).send()
@@ -88,7 +99,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
      const before=db.prepare('SELECT black,published_mode FROM scenes WHERE campaign=?').get(id)
      const updated=db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0
        WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,id,mode,body.title.trim())
-     if(!updated.changes||(mode==='map'&&!publishMap(db,id,body.asset))){db.exec('ROLLBACK');return res.code(409).send()}
+     if(!updated.changes||!(mode==='map'?publishMap(db,id,body.asset):publishAtmosphere(db,id,body.asset))){db.exec('ROLLBACK');return res.code(409).send()}
      const replacedHandout=db.prepare('DELETE FROM display_handouts WHERE campaign=?').run(id).changes
      if(mode==='map'&&(replacedHandout||before?.black||before?.published_mode!=='map'))db.prepare('UPDATE map_layers SET revision=? WHERE campaign=? AND live IS NOT NULL').run(randomUUID(),id)
      db.exec('COMMIT')

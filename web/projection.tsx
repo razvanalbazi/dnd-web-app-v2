@@ -7,11 +7,14 @@ type PublishedMode=Mode|'handout'
 type State={revision?:string,published?:string,text?:string,black:boolean,mode?:PublishedMode,grid?:number}
 type ProjectionRecord={
   layers:Layers,mode:Mode, drafts:Drafts, published:string|null, publishedMode:PublishedMode|null,
-  black:boolean, grid:number
+  black:boolean, grid:number, atmosphereAssets:{draft:string|null,live:string|null}
 }
 
-function Atmosphere({title}:{title:string}){
+function Atmosphere({title,src}:{title:string,src?:string}){
  const id=useId()
+ if(src)return <div className="atmosphere atmosphere-import" aria-label={'Atmosphäre '+title}>
+  <img src={src} alt={'Importierte Atmosphäre: '+title}/><strong>{title}</strong>
+ </div>
  const paint=(part:string)=>'url(#'+id+part+')'
  return <div className="atmosphere" aria-label={'Atmosphäre '+title}>
   <svg viewBox="0 0 1200 550" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Ein goldener Abendhimmel über einem Bergsee, dunklen Tannen und schneebedeckten Gipfeln">
@@ -49,7 +52,7 @@ type MapView={zoom:number,rotation:number}
 const defaultMapView={zoom:100,rotation:0}
 
 function Scene({mode,title,grid,src,view=defaultMapView}:{mode:Mode,title:string,grid:number,src?:string,view?:MapView}){
- if(mode==='atmosphere')return <Atmosphere title={title}/>
+ if(mode==='atmosphere')return <Atmosphere title={title} src={src}/>
  const turned=view.rotation%180!==0
  const imageStyle=view.rotation||view.zoom!==100?{
   inset:'50% auto auto 50%',width:turned?'100cqh':'100%',height:turned?'100cqw':'100%',
@@ -84,6 +87,7 @@ function DisplayMap({scene}:{scene:State}){
 export function Projection({id}:{id:string}){
  const [layers,setLayers]=useState<Layers>({asset:null,liveAsset:null,mask:0,revision:null})
  const [mode,setMode]=useState<Mode>('map')
+ const [atmosphereAssets,setAtmosphereAssets]=useState<{draft:string|null,live:string|null}>({draft:null,live:null})
  const [edits,setEdits]=useState<Drafts>({map:'',atmosphere:''}),[saved,setSaved]=useState<Drafts>({map:'',atmosphere:''})
  const [grid,setGrid]=useState(48),[appliedGrid,setAppliedGrid]=useState(48)
  const [published,setPublished]=useState<string|null>(null),[publishedMode,setPublishedMode]=useState<PublishedMode|null>(null)
@@ -96,18 +100,27 @@ export function Projection({id}:{id:string}){
  const settings=useRef<HTMLDetailsElement>(null)
  const url='/api/dm/campaigns/'+id+'/projection'
  const title=edits[mode]
- const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'||(grid===appliedGrid&&layers.asset===layers.liveAsset))
+ const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'?atmosphereAssets.draft===atmosphereAssets.live:(grid===appliedGrid&&layers.asset===layers.liveAsset))
 
  useEffect(()=>{
   const controller=new AbortController()
-  fetch(url,{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error();return r.json()}).then((s:ProjectionRecord)=>{
-   if(controller.signal.aborted)return
-   if(settings.current)settings.current.open=!s.drafts[s.mode]
-   setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
-   setMeasured('');setPublished(s.published);setPublishedMode(s.publishedMode);setBlack(!!s.black)
-  }).catch(()=>{if(!controller.signal.aborted)setStatus('Vorschau konnte nicht geladen werden.')})
-  return ()=>controller.abort()
- },[url])
+  let version=0
+  function reload(){
+   const requestVersion=++version
+   void fetch(url,{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error();return r.json()}).then((s:ProjectionRecord)=>{
+    if(controller.signal.aborted||requestVersion!==version)return
+    if(settings.current)settings.current.open=!s.drafts[s.mode]
+    setAtmosphereAssets(s.atmosphereAssets);setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
+    setMeasured('');setPublished(s.published);setPublishedMode(s.publishedMode);setBlack(!!s.black)
+   }).catch(()=>{if(!controller.signal.aborted&&requestVersion===version)setStatus('Vorschau konnte nicht geladen werden.')})
+  }
+  function draftChanged(event:Event){
+   if((event as CustomEvent<{campaign:string}>).detail?.campaign===id)reload()
+  }
+  reload()
+  window.addEventListener('spieltisch:projection-draft',draftChanged)
+  return ()=>{controller.abort();window.removeEventListener('spieltisch:projection-draft',draftChanged)}
+ },[id,url])
 
  useEffect(()=>{
   function handoutConfirmed(event:Event){
@@ -119,12 +132,12 @@ export function Projection({id}:{id:string}){
   return ()=>window.removeEventListener('spieltisch:display-handout',handoutConfirmed)
  },[id])
 
- async function action(operation:'mode'|'invite'|'draft'|'publish'|'black'|'grid',nextMode:Mode=mode){
+ async function action(operation:'mode'|'invite'|'draft'|'publish'|'black'|'grid'|'detach-atmosphere',nextMode:Mode=mode){
   if(sending.current)return
   sending.current=true;setBusy(true)
   try{
    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:operation,mode:nextMode,title,grid,...(operation==='publish'&&mode==='map'?{asset:layers.asset}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
+    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{asset:mode==='map'?layers.asset:atmosphereAssets.draft}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
    })})
    if(r.status===409&&operation==='grid'){
     const latest=await fetch(url)
@@ -137,19 +150,22 @@ export function Projection({id}:{id:string}){
    if(!r.ok)throw Error()
    if(operation==='mode'){setMode(nextMode);setMeasured('')}
    if(operation==='invite')setLink(location.origin+'/display#'+(await r.json()).code)
-   if(operation==='publish'){if(mode==='map'){const fresh=await fetch(url);if(!fresh.ok)throw Error();setLayers((await fresh.json()).layers)};setPublished(title.trim());setPublishedMode(mode);setBlack(false)}
+   if(operation==='publish'){if(mode==='map'){const fresh=await fetch(url);if(!fresh.ok)throw Error();setLayers((await fresh.json()).layers)}else setAtmosphereAssets(current=>({...current,live:current.draft}));setPublished(title.trim());setPublishedMode(mode);setBlack(false)}
+   if(operation==='detach-atmosphere')setAtmosphereAssets(current=>({...current,draft:null}))
    if(operation==='black')setBlack(true)
    if(operation==='grid'){setAppliedGrid(grid);setMeasured('')}
    if(operation==='draft')setSaved(previous=>({...previous,[mode]:title.trim()}))
-   setStatus(({mode:'Szenentyp für den Entwurf gewählt.',invite:'Beamerlink bereit.',draft:'Entwurf gespeichert.',publish:'Szene freigegeben.',black:'Schwarzbild aktiv.',grid:'Raster übernommen.'})[operation])
+   setStatus(({mode:'Szenentyp für den Entwurf gewählt.',invite:'Beamerlink bereit.',draft:'Entwurf gespeichert.',publish:'Szene freigegeben.',black:'Schwarzbild aktiv.',grid:'Raster übernommen.','detach-atmosphere':'Katalogbild vom Entwurf gelöst.'})[operation])
   }catch{setStatus('Aktion fehlgeschlagen.')}finally{sending.current=false;setBusy(false)}
  }
  return <section className="scene-console"><div className="scene-heading"><h3>Projektion</h3><span className="scene-state"><i aria-hidden="true"/>{black===null?'Beamerstatus unbekannt':black?'Schwarzbild aktiv':publishedMode==='handout'?'Handout auf dem Beamer':matchesLive?'Szene freigegeben':'Private Vorschau'}</span></div>
- <Scene src={layers.asset?'/api/dm/campaigns/'+id+'/map/'+layers.asset:undefined} mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid}/>
+ <Scene src={mode==='map'?(layers.asset?'/api/dm/campaigns/'+id+'/map/'+layers.asset:undefined)
+   :(atmosphereAssets.draft?'/api/dm/campaigns/'+id+'/scene-media/'+atmosphereAssets.draft:undefined)} mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid}/>
  <div className="scene-toolbar"><button disabled={busy||!saved[mode]||saved[mode]!==title.trim()} onClick={()=>action('publish')}>Szene freigeben</button><button className="secondary" disabled={busy} onClick={()=>action('black')}>Schwarzbild</button><button className="secondary" disabled={busy} onClick={()=>action('invite')}>Beamer verbinden</button></div>
  <details className="scene-settings" ref={settings}><summary>Szenenentwurf und Raster</summary><div>
  <label>Szenentyp<select value={mode} disabled={busy||black===null} onChange={e=>action('mode',e.target.value as Mode)}><option value="map">Taktische Karte</option><option value="atmosphere">Atmosphäre</option></select></label>
  <label>Szenentitel<input maxLength={100} disabled={busy} value={title} onChange={e=>setEdits({...edits,[mode]:e.target.value})}/></label><button disabled={busy||!title.trim()} onClick={()=>action('draft')}>Entwurf speichern</button>
+ {mode==='atmosphere'&&atmosphereAssets.draft&&<button type="button" disabled={busy} onClick={()=>action('detach-atmosphere')}>Katalogbild lösen</button>}
  {mode==='map'&&<><label>Rasterweite in Pixeln<input type="number" min="8" max="240" disabled={busy} value={grid} onChange={e=>setGrid(Number(e.target.value))}/></label><button disabled={busy} onClick={()=>action('grid')}>Raster übernehmen</button></>}</div>
  {mode==='map'&&<MapEditor campaign={id} layers={layers} visible={publishedMode==='map'&&black===false} onChange={setLayers}/>}
  {mode==='map'&&publishedMode==='map'&&black===false&&<details><summary>Raster am Tisch einmessen</summary>
@@ -180,5 +196,5 @@ export function Display(){
  },[])
  return <main className={'projection '+(scene?'live':'')}>{scene?(scene.black?<div className="black" aria-label="Schwarzbild"/>:scene.mode==='handout'?<article className="projected-handout" aria-label="Handout auf dem Beamer" tabIndex={0}>
    <div><h1>{scene.published}</h1><p>{scene.text}</p></div>
-  </article>:scene.mode==='atmosphere'?<Atmosphere title={scene.published??''}/>:<DisplayMap scene={scene}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
+  </article>:scene.mode==='atmosphere'?<Atmosphere title={scene.published??''} src={scene.revision?'/api/display/atmosphere/'+scene.revision:undefined}/>:<DisplayMap scene={scene}/>):<><h1>Battlefield Display</h1><p>{message}</p></>}{!full&&<button className="fullscreen" onClick={()=>document.documentElement.requestFullscreen().catch(()=>setMessage('Vollbild nicht verfügbar.'))}>Vollbild</button>}</main>
 }

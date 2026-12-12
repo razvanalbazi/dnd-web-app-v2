@@ -1482,3 +1482,69 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     expect(again).toMatchObject({added:0,unchanged:2,conflicts:[]})
   }finally{await Promise.all([display.close(),player.close()])}
 })
+
+test('Importierte Atmosphäre bleibt bis zur ausdrücklichen Beamer-Freigabe privat',async({page,browser})=>{
+  const image=await sharp({create:{width:24,height:16,channels:3,background:'#345675'}}).webp().toBuffer()
+  const sha=createHash('sha256').update(image).digest('hex')
+  const template={id:'Abend-Test',title:'Private Abendprobe',region:'Testbezirk',order:1,mode:'atmosphere',
+    image:sha,thumbnail:sha,animationGround:null,width:24,height:16,imageHasGrid:false,
+    grid:{columns:0,rows:0,cellWidthPixels:0,cellHeightPixels:0,origin:'oben links',kind:'Aus',coordinates:'Aus'},
+    gridClip:null,motion:[]}
+  const metadata=Buffer.from(JSON.stringify({version:1,scenes:[template]}))
+  const manifest={format:'spieltisch-scene-library',version:1,files:{'scenes.json':{bytes:metadata.length,
+    sha256:createHash('sha256').update(metadata).digest('hex')}}}
+  const pack=zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'scenes.json',bytes:metadata}])
+  const file='images/'+sha+'.webp'
+  const assetManifest={format:'spieltisch-scene-image',version:1,entries:[{id:sha,file,sha256:sha,bytes:image.length}]}
+  const images=zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(assetManifest))},{name:file,bytes:image}])
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Privater Atmosphärenfreigabetest'
+  const {id}=await (await page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})).json()
+  const base=origin+'/api/dm/campaigns/'+id
+  for(const [kind,data] of [['scene',pack],['scene-image',images]] as const){
+    const endpoint=base+'/'+kind+'-archives'
+    const result=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data})).json()
+    expect(result).toMatchObject({added:1,ticket:expect.any(String)})
+    expect((await page.request.post(endpoint+'/import',{headers:{...zipHeaders,'x-archive-ticket':result.ticket},data})).status()).toBe(200)
+  }
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  await page.getByRole('button',{name:'Beamer verbinden'}).click()
+  const display=await browser.newPage({viewport:{width:1920,height:1080}})
+  const visitor=await browser.newPage({viewport:{width:390,height:844}})
+  try{
+    await display.goto(await page.getByLabel('Beamerlink').inputValue())
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    await page.getByText('Szenenbibliothek',{exact:true}).click()
+    await page.getByText(template.title+' · Atmosphäre',{exact:true}).click()
+    await page.getByRole('button',{name:'Als Atmosphäre vorbereiten'}).click()
+    const projectedImage=page.getByRole('img',{name:'Importierte Atmosphäre: '+template.title,exact:true})
+    await expect(projectedImage).toBeVisible()
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(base+'/scene-media/'+sha)).status()).toBe(401)
+    const stale=await page.request.post(base+'/projection',{headers,data:{action:'publish',mode:'atmosphere',title:template.title,asset:null}})
+    expect(stale.status()).toBe(409)
+    await page.getByRole('button',{name:'Szene freigeben'}).click()
+    const live=display.getByRole('img',{name:'Importierte Atmosphäre: '+template.title,exact:true})
+    await expect(live).toBeVisible()
+    const first=await live.getAttribute('src')
+    expect(first).toMatch(/^\/api\/display\/atmosphere\/[a-f0-9-]+$/)
+    expect(await (await display.request.get(origin+first)).body()).toEqual(image)
+    const {code}=await (await page.request.post(base+'/invite',{headers,data:{}})).json()
+    expect((await visitor.request.post(origin+'/api/player/join',{headers,data:{code,name:'Testgast'}})).status()).toBe(204)
+    expect((await visitor.request.get(origin+first)).status()).toBe(404)
+    await display.reload()
+    await expect(live).toBeVisible()
+    await page.getByRole('button',{name:'Schwarzbild'}).click()
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(origin+first)).status()).toBe(404)
+    await page.getByRole('button',{name:'Szene freigeben'}).click()
+    await expect(live).toBeVisible()
+    expect(await live.getAttribute('src')).not.toBe(first)
+    expect((await display.request.get(origin+first)).status()).toBe(404)
+  }finally{await Promise.all([display.close(),visitor.close()])}
+})

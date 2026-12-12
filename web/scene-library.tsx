@@ -5,6 +5,8 @@ import {ArchiveBatch} from './archive-batches.js'
 export function SceneLibrary({campaign}:{campaign:string}){
   const [scenes,setScenes]=useState<SceneTemplate[]>([])
   const [error,setError]=useState('')
+  const [stageStatus,setStageStatus]=useState('')
+  const [staging,setStaging]=useState(false)
   const [hashes,setHashes]=useState<string[]>([])
   const [expanded,setExpanded]=useState<string|null>(null)
   const [refresh,setRefresh]=useState(0)
@@ -25,12 +27,24 @@ export function SceneLibrary({campaign}:{campaign:string}){
     void reload(controller.signal)
     return ()=>controller.abort()
   },[reload,refresh])
+  async function prepare(source:string){
+    setStaging(true);setStageStatus('')
+    try{
+      const response=await fetch(base+'/projection',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'stage-atmosphere',source})})
+      if(!response.ok)throw Error()
+      window.dispatchEvent(new CustomEvent('spieltisch:projection-draft',{detail:{campaign}}))
+      setStageStatus('Atmosphäre als privater Entwurf vorbereitet.')
+    }catch{setStageStatus('Der Entwurf konnte nicht vorbereitet werden.')}
+    finally{setStaging(false)}
+  }
   return <details className="scene-settings">
     <summary>Szenenbibliothek</summary>
     <ArchiveBatch mode="scenes" base={base} onImported={()=>setRefresh(value=>value+1)}/>
     <ArchiveBatch mode="sceneImages" base={base} onImported={()=>setRefresh(value=>value+1)}/>
     {error&&<p role="alert">{error}</p>}
     {scenes.length>0&&<p>Importierte Vorlagen sind privat. Bewegungsebenen sind als Vorlagen gespeichert.</p>}
+    {stageStatus&&<p role="status">{stageStatus} <a href="#dm-play">Zur Projektion</a></p>}
     <ul className="inventory-stacks">{scenes.map(scene=><li key={scene.id}><details open={expanded===scene.id} onToggle={event=>{
       const open=event.currentTarget.open
       setExpanded(current=>open?scene.id:current===scene.id?null:current)
@@ -39,6 +53,8 @@ export function SceneLibrary({campaign}:{campaign:string}){
       {expanded===scene.id&&(hashes.includes(scene.image)
         ? <img className="scene-library-image" src={base+'/scene-media/'+scene.image} alt={'Vorschau zu '+scene.title}/>
         : <p>Bilddatei noch nicht importiert.</p>)}
+      {scene.mode==='atmosphere'&&hashes.includes(scene.image)&&
+        <button type="button" disabled={staging} onClick={()=>void prepare(scene.id)}>Als Atmosphäre vorbereiten</button>}
       <p>{scene.region} · {scene.width} × {scene.height} Pixel</p>
       <p>{scene.grid.columns} × {scene.grid.rows} Felder · {scene.grid.cellWidthPixels} × {scene.grid.cellHeightPixels} Pixel je Feld</p>
       {scene.imageHasGrid&&<p>Die Bildquelle enthält ein Raster.</p>}
