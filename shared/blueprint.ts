@@ -1,3 +1,4 @@
+import {readClassReferences,type ClassReference,type SpecializationReference} from './blueprint-class.ts'
 import {readItemCardProfile,sourceItemId,type ItemCardProfile} from './blueprint-item.ts'
 
 export const catalog = {
@@ -78,7 +79,9 @@ export type BlueprintV2 = {
   recipes:{input:string,output:string,quantity:number,fee:number}[]
 }
 export type BlueprintV3={version:3,items:ItemCardProfile[],recipes:BlueprintV2['recipes']}
-export type AnyBlueprint=Blueprint|BlueprintV2|BlueprintV3
+export type BlueprintV4={version:4,items:BlueprintV3['items'],recipes:BlueprintV3['recipes'],
+  classes:ClassReference[],specializations:SpecializationReference[]}
+export type AnyBlueprint=Blueprint|BlueprintV2|BlueprintV3|BlueprintV4
 export const MAX_BLUEPRINT_V2_BYTES=256*1024
 
 function validSlug(value:unknown):value is string{
@@ -114,13 +117,21 @@ function profileRecipes(raw:unknown[],ids:Set<string>,validId:(value:unknown)=>v
   }).sort((a,b)=>byId(a.input,b.input)||byId(a.output,b.output))
 }
 
-function validatedV3(data:unknown):BlueprintV3{
-  if(!exact(data,['version','items','recipes'])||data.version!==3||!Array.isArray(data.items)||
-    !data.items.length||data.items.length>512||!Array.isArray(data.recipes)||data.recipes.length>1024)invalid()
+function profileItems(data:Record<string,unknown>,requireItems:boolean){
+  if(!Array.isArray(data.items)||(requireItems&&!data.items.length)||data.items.length>512||
+    !Array.isArray(data.recipes)||data.recipes.length>1024)invalid()
   const items=data.items.map(readItemCardProfile).sort((a,b)=>byId(a.id,b.id))
   const ids=new Set(items.map(item=>item.id))
   if(ids.size!==items.length)invalid()
-  return {version:3,items,recipes:profileRecipes(data.recipes,ids,sourceItemId)}
+  return {items,recipes:profileRecipes(data.recipes,ids,sourceItemId)}
+}
+function validatedV3(data:unknown):BlueprintV3{
+  if(!exact(data,['version','items','recipes'])||data.version!==3)invalid()
+  return {version:3,...profileItems(data,true)}
+}
+function validatedV4(data:unknown):BlueprintV4{
+  if(!exact(data,['version','items','recipes','classes','specializations'])||data.version!==4)invalid()
+  return {version:4,...profileItems(data,false),...readClassReferences(data.classes,data.specializations)}
 }
 
 export function parseAnyBlueprint(raw:string):AnyBlueprint{
@@ -129,6 +140,7 @@ export function parseAnyBlueprint(raw:string):AnyBlueprint{
   if(data&&typeof data==='object'&&'version' in data){
     if(data.version===1)return parseBlueprint(raw)
     if(data.version===3)return validatedV3(data)
+    if(data.version===4)return validatedV4(data)
   }
   return validatedV2(data)
 }

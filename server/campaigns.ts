@@ -1,7 +1,7 @@
 import {armorProfile} from './armor-profiles.ts'
 import {ruleProfile} from './rule-profiles.ts'
 import {publishedQuests} from './quests.ts'
-import {classFeaturesFor,profileFor} from './class-profiles.ts'
+import {assignedReferenceFor,classFeaturesFor,profileFor} from './class-profiles.ts'
 import {readPublished} from './handouts.ts'
 import {goldFor,inventoryFor} from './inventory.ts'
 import {loadDetails} from './sheets.ts'
@@ -92,6 +92,6 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     if(!row)return res.code(401).send()
     const {characterId,campaignId,...sheet}=row
     const profile=characterId?profileFor(db,String(campaignId),String(characterId)):undefined
-    return {...sheet,characterId,armorSource:characterId?armorProfile(db,String(campaignId),String(characterId)).source:null,baseArmor:characterId?ruleProfile(db,String(campaignId)).baseArmor:null,quests:characterId?publishedQuests(db,String(campaignId)):[],classFeatures:characterId?classFeaturesFor(db,String(characterId)):[],classProfile:profile?{name:profile.name,specialization:profile.specialization}:null,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
+    return {...sheet,characterId,armorSource:characterId?armorProfile(db,String(campaignId),String(characterId)).source:null,baseArmor:characterId?ruleProfile(db,String(campaignId)).baseArmor:null,quests:characterId?publishedQuests(db,String(campaignId)):[],classFeatures:characterId?classFeaturesFor(db,String(characterId)):[],classProfile:profile?{name:profile.name,specialization:profile.specialization}:null,classReference:characterId?assignedReferenceFor(db,String(campaignId),String(characterId)):null,handout:characterId?readPublished(db,String(campaignId)):null,details:characterId?loadDetails(db,String(characterId)):null,gold:characterId?goldFor(db,String(characterId)):0,inventory:characterId?inventoryFor(db,String(characterId)):[]}
   })
 }

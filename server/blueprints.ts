@@ -1,3 +1,4 @@
+import {insertClassReferences} from './class-profiles.ts'
 import {randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
 import type {FastifyInstance} from 'fastify'
@@ -96,6 +97,7 @@ export function materialize(db:DatabaseSync,name:string,request:string,plan:AnyB
     const recipe=db.prepare(`INSERT INTO shop_services(id,campaign,kind,input,quantity,output,price,open)
       VALUES(?,?,'craft',?,?,?,?,?)`)
     for(const r of plan.recipes)recipe.run(randomUUID(),campaign,ids.get(r.input)!,r.quantity,ids.get(r.output)!,r.fee,sourceDigest===null?1:0)
+    if(plan.version===4)insertClassReferences(db,campaign,plan.classes,plan.specializations)
     db.prepare('INSERT INTO campaign_blueprints(campaign,request,name,manifest,source_digest) VALUES(?,?,?,?,?)').run(campaign,request,name,manifest,sourceDigest)
     db.exec('COMMIT')
     return campaign
@@ -121,7 +123,7 @@ export function blueprints(app:FastifyInstance,db:DatabaseSync){
       if(!hasFields(req.body,['source'])||typeof req.body.source!=='string')return res.code(400).send()
       try{
         const plan=parseAnyBlueprint(req.body.source)
-        return plan.version===3?res.code(400).send():plan
+        return plan.version>=3?res.code(400).send():plan
       }catch{return res.code(400).send()}
     })
     routes.post('/api/dm/blueprints/import',limit,(req,res)=>{
@@ -130,7 +132,7 @@ export function blueprints(app:FastifyInstance,db:DatabaseSync){
         !b.name.trim()||b.name.trim().length>100||typeof b.requestId!=='string'||!uuid.test(b.requestId))return res.code(400).send()
       let plan:AnyBlueprint
       try{plan=parseAnyBlueprint(b.source)}catch{return res.code(400).send()}
-      if(plan.version===3)return res.code(400).send()
+      if(plan.version>=3)return res.code(400).send()
       const id=materialize(db,b.name.trim(),b.requestId,plan)
       return id?{id}:res.code(409).send()
     })

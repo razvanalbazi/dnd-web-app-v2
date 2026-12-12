@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 
+import type {AssignedClassReference,ClassReferencePair} from '../shared/blueprint-class.ts'
 import type {ClassFeatureStatus} from '../shared/combat.js'
 
 export function ClassFeatureList({features}:{features:ClassFeatureStatus[]}){
@@ -11,15 +12,54 @@ export function ClassFeatureList({features}:{features:ClassFeatureStatus[]}){
 
 const scopes=[{id:'class',label:'Klassenmerkmal'},{id:'specialization',label:'Spezialisierungsmerkmal'}] as const
 type Template={id:string,name:string,specialization:string}
-type RuleTemplate=Template & {features:Partial<Record<ClassFeatureStatus['scope'],Pick<ClassFeatureStatus,'name'|'level'|'armor'>>>}
+type RuleTemplate=Template & {reference?:ClassReferencePair,features:Partial<Record<ClassFeatureStatus['scope'],Pick<ClassFeatureStatus,'name'|'level'|'armor'>>>}
 function templateLabel(template:RuleTemplate){
  const rules=scopes.flatMap(({id,label})=>{
   const feature=template.features[id]
   return feature?[label+' '+feature.name+' ab Stufe '+feature.level+' (RK +'+feature.armor+')']:[]
  })
- return [template.name,template.specialization,...rules].filter(Boolean).join(' · ')
+ return [template.name,template.specialization,template.reference?'Ab Stufe '+template.reference.specialization.availableAtLevel+' ('+template.reference.specialization.id+')':'',...rules].filter(Boolean).join(' · ')
 }
 type Hero={id:string,name:string,classProfile:Template|null,classFeatures:ClassFeatureStatus[]}
+
+function ClassReferenceDetails({reference}:{reference:ClassReferencePair}){
+ const {class:c,specialization:s}=reference
+ return <details className="item-card"><summary>{c.name} · {s.name}</summary>
+  <p>Regelreferenz zur manuellen Auswertung. Bei einer Zuweisung bleiben die Werte und die Ausrüstung der Figur erhalten.</p>
+  <dl>
+   <div><dt>Klassen-Quell-ID</dt><dd>{c.id}</dd></div>
+   <div><dt>Spezialisierungs-Quell-ID</dt><dd>{s.id}</dd></div>
+   <div><dt>Herkunft</dt><dd>{c.origin}</dd></div>
+   <div><dt>Einstiegsstufe</dt><dd>{c.startingLevel}</dd></div>
+   <div><dt>Spezialisierung ab Stufe</dt><dd>{s.availableAtLevel}</dd></div>
+   <div><dt>Primärattribut</dt><dd>{c.attribute.name}</dd></div>
+   <div><dt>Primär-/Sekundärmodifikator laut Vorlage</dt><dd>{c.attribute.primary} / {c.attribute.secondary}</dd></div>
+   <div><dt>Wertebasis</dt><dd>{c.starting.context}</dd></div>
+   {c.starting.values.map(v=><div key={v.key}><dt>{v.key}</dt><dd>{v.value}</dd></div>)}
+  </dl>
+  <h5>Startausrüstung laut Vorlage</h5>
+  <ul>{c.loadout.equipment.map((g,i)=><li key={i}>{g.name} ({g.sourceId})</li>)}
+   {c.loadout.inventory.map((g,i)=><li key={'inventory'+i}>{g.quantity} × {g.name} ({g.sourceId})</li>)}
+   <li>{c.loadout.gold} Gold · Seite {c.loadout.page}</li>
+  </ul>
+  <h5>Stufenregeln</h5>
+  {c.progression.map((p,i)=><div key={i}><strong>Stufe {p.level} · {p.status}</strong><p className="item-rule-text">{p.text}</p></div>)}
+  <h5>Fähigkeiten</h5>
+  {c.abilities.map(a=><div key={a.id}><strong>{a.name} · {a.execution}</strong><p className="item-rule-text">{a.timing}</p><p className="item-rule-text">{a.text}</p></div>)}
+  <h5>Originalregeln und Spezialisierung</h5>
+  <p>{c.source.document} · Spezialisierung auf Seite {s.sourcePages.join(', ')} · {s.execution}</p>
+  {c.source.pages.map(p=><details key={p.page}><summary>Regeltext Seite {p.page}</summary><p className="item-rule-text">{p.text}</p></details>)}
+ </details>
+}
+
+export function PlayerClassReference({reference}:{reference:AssignedClassReference}){
+ return <details className="item-card"><summary>Importierte Klassenregeln</summary>
+  <p>Spezialisierung ab Stufe {reference.availableAtLevel}. Regeln am Spieltisch manuell auswerten.</p>
+  {reference.progression.map((p,i)=><div key={i}><strong>Stufe {p.level}</strong><p className="item-rule-text">{p.text}</p></div>)}
+  {reference.abilities.map((a,i)=><div key={i}><strong>{a.name}</strong><p className="item-rule-text">{a.timing}</p><p className="item-rule-text">{a.text}</p></div>)}
+ </details>
+}
+
 
 function useSubmission(){
  const ticket=useRef<{payload:string,requestId:string}|undefined>(undefined)
@@ -87,6 +127,10 @@ export function ClassProfiles({base,heroes,refresh}:{base:string,heroes:Hero[],r
    <button disabled={action.busy}>Klassenvorlage anlegen</button><span role="status">{action.message}</span>
   </form>
   {error&&<p role="alert">{error} <button onClick={()=>load().catch(()=>setError('Vorlagen konnten nicht geladen werden.'))}>Erneut laden</button></p>}
+  {templates?.some(template=>template.reference)&&<section aria-label="Importierte Klassenbibliothek">
+   <h5>Importierte Klassenbibliothek</h5>
+   {templates.map(template=>template.reference&&<ClassReferenceDetails key={template.id} reference={template.reference}/>)}
+  </section>}
   {templates&&heroes.map(hero=><Assignment key={hero.id} hero={hero} templates={templates} base={base} refresh={refresh}/>)}
  </div>
 }

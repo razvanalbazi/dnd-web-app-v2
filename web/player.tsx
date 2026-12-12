@@ -1,3 +1,4 @@
+import type {AssignedClassReference} from '../shared/blueprint-class.ts'
 import {PlayerQuests,type PublicQuest} from './quests.js'
 import {AbilityList} from './sheets.js'
 import {ItemCard,hasItemDetails,gearBonuses,type ItemTraits} from './item-card.tsx'
@@ -8,9 +9,9 @@ import { PlayerTurn } from './player-turn.js'
 import { attributes, type Details } from '../shared/sheet.js'
 
 type Item = ItemTraits & {id:string,name:string,description:string,quantity:number,equipped:boolean}
-import {ClassFeatureList} from './class-profiles.js'
+import {ClassFeatureList,PlayerClassReference} from './class-profiles.js'
 import {defaultBaseArmor,effectiveArmor,normalizedBaseArmor,type ArmorSource,type ClassFeatureStatus} from '../shared/combat.js'
-type Sheet = { armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Sheet = { armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; classReference:AssignedClassReference|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -83,6 +84,7 @@ export function Player() {
       <PublishedHandout handout={sheet.handout}/>
       {!!sheet.quests?.length&&<PlayerQuests quests={sheet.quests}/>}
       <PlayerTurn key={sheet.campaign+sheet.hero}/>
+      {sheet.classReference&&<PlayerClassReference reference={sheet.classReference}/>}
       {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><p>Waffenbonus +{gear.attack} · Rüstungsklasse {effectiveArmor({armor:baseArmor,equipmentArmor:gear.armor,classArmor})}</p>
       <p>{source?'Erfasste RK '+source.recordedArmor+' − enthaltener Ausrüstungsbonus '+source.includedArmor+' = Basis '+baseArmor:'Basis aus Kampagnenregeln '+baseArmor} · Ausrüstung +{gear.armor} · Klassenmerkmale +{classArmor}</p>{features.length>0&&<><h4>Klassenmerkmale</h4><ClassFeatureList features={features}/></>}<dl className="score-grid">{attributes.map(key=>{
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)

@@ -1,3 +1,4 @@
+import {assignedClassReference,type ClassReference,type SpecializationReference} from '../shared/blueprint-class.ts'
 import {randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
 import type {ClassFeatureStatus} from '../shared/combat.ts'
@@ -51,6 +52,54 @@ export function migrateClassFeatures(db:DatabaseSync){
   })
 }
 
+export function migrateClassReferences(db:DatabaseSync){
+  if(db.prepare('PRAGMA user_version').get()?.user_version!==28)return
+  atomic(db,()=>{
+    if(db.prepare('PRAGMA user_version').get()?.user_version!==28)return
+    db.exec(`
+      CREATE TABLE blueprint_class_sources(
+        campaign TEXT NOT NULL REFERENCES campaigns(id),source_id TEXT NOT NULL,content TEXT NOT NULL CHECK(json_valid(content)),
+        PRIMARY KEY(campaign,source_id)
+      );
+      CREATE TABLE blueprint_specialization_sources(
+        campaign TEXT NOT NULL,source_id TEXT NOT NULL,class_source TEXT NOT NULL,profile TEXT NOT NULL,
+        content TEXT NOT NULL CHECK(json_valid(content)),
+        PRIMARY KEY(campaign,source_id),UNIQUE(campaign,profile),
+        FOREIGN KEY(campaign,class_source) REFERENCES blueprint_class_sources(campaign,source_id),
+        FOREIGN KEY(campaign,profile) REFERENCES class_profiles(campaign,id)
+      );
+      PRAGMA user_version=29;`)
+  })
+}
+
+export function insertClassReferences(db:DatabaseSync,campaign:string,classes:ClassReference[],specializations:SpecializationReference[]){
+  const byId=new Map(classes.map(c=>[c.id,c]))
+  const insertClass=db.prepare('INSERT INTO blueprint_class_sources(campaign,source_id,content) VALUES(?,?,?)')
+  const insertSpec=db.prepare('INSERT INTO blueprint_specialization_sources(campaign,source_id,class_source,profile,content) VALUES(?,?,?,?,?)')
+  const insertProfile=db.prepare('INSERT INTO class_profiles(id,campaign,request,name,specialization) VALUES(?,?,?,?,?)')
+  for(const c of classes)insertClass.run(campaign,c.id,JSON.stringify(c))
+  for(const spec of specializations){
+    const profile=randomUUID()
+    insertProfile.run(profile,campaign,randomUUID(),byId.get(spec.classId)!.name,spec.name)
+    insertSpec.run(campaign,spec.id,spec.classId,profile,JSON.stringify(spec))
+  }
+}
+
+function classReferencePair(row:{classSource?:unknown,specializationSource?:unknown}){
+  if(typeof row.classSource!=='string'||typeof row.specializationSource!=='string')return
+  return {class:JSON.parse(row.classSource) as ClassReference,specialization:JSON.parse(row.specializationSource) as SpecializationReference}
+}
+
+export function assignedReferenceFor(db:DatabaseSync,campaign:string,character:string){
+  const row=db.prepare(`SELECT c.content AS classSource,s.content AS specializationSource,h.level
+    FROM class_assignments a JOIN characters h ON h.id=a.character AND h.campaign=a.campaign
+    JOIN blueprint_specialization_sources s ON s.profile=a.profile AND s.campaign=a.campaign
+    JOIN blueprint_class_sources c ON c.campaign=s.campaign AND c.source_id=s.class_source
+    WHERE a.campaign=? AND a.character=?`).get(campaign,character)
+  const pair=row&&classReferencePair(row)
+  return pair?assignedClassReference(pair,Number(row.level)):null
+}
+
 function parseFeatures(raw:unknown,specialization:string):Features|null{
   if(raw===undefined)return {}
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return null
@@ -88,8 +137,13 @@ export function classProfiles(app:FastifyInstance,db:DatabaseSync){
   app.get<{Params:Params}>(base+'/class-profiles',(req,res)=>{
     const {campaign}=req.params
     if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
-    const profiles=db.prepare('SELECT id,name,specialization,features FROM class_profiles WHERE campaign=? ORDER BY name,specialization,id').all(campaign)
-    return {profiles:profiles.map(({features,...profile})=>({...profile,features:JSON.parse(String(features)) as Features}))}
+    const profiles=db.prepare(`SELECT p.id,p.name,p.specialization,p.features,c.content AS classSource,s.content AS specializationSource
+      FROM class_profiles p
+      LEFT JOIN blueprint_specialization_sources s ON s.profile=p.id AND s.campaign=p.campaign
+      LEFT JOIN blueprint_class_sources c ON c.source_id=s.class_source AND c.campaign=s.campaign
+      WHERE p.campaign=? ORDER BY p.name,p.specialization,p.id`).all(campaign)
+    return {profiles:profiles.map(({features,classSource,specializationSource,...profile})=>({...profile,
+      features:JSON.parse(String(features)) as Features,reference:classReferencePair({classSource,specializationSource})}))}
   })
   app.post<{Params:Params,Body:Create}>(base+'/class-profiles',(req,res)=>{
     const b=req.body,{campaign}=req.params

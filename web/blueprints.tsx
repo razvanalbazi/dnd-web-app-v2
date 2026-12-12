@@ -14,7 +14,7 @@ function readPending():ImportRequest|null{
     if(!raw)return null
     const pending=JSON.parse(raw)
     if(typeof pending.name!=='string'||typeof pending.requestId!=='string'||typeof pending.source!=='string')return null
-    if(parseAnyBlueprint(pending.source).version===3)return null
+    if(parseAnyBlueprint(pending.source).version>=3)return null
     return pending
   }catch{return null}
 }
@@ -95,7 +95,7 @@ function Builder({visible}:{visible:boolean}){
 function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
   const [pending,setPending]=useState<ImportRequest|null>(readPending)
   const [source,setSource]=useState<string|null>(pending?.source??null)
-  const [preview,setPreview]=useState<Blueprint|BlueprintV2|null>(()=>{const plan=pending?parseAnyBlueprint(pending.source):null;return plan?.version===3?null:plan})
+  const [preview,setPreview]=useState<Blueprint|BlueprintV2|null>(()=>{const plan=pending?parseAnyBlueprint(pending.source):null;return plan?.version===1||plan?.version===2?plan:null})
   const [name,setName]=useState(pending?.name??'')
   const [busy,setBusy]=useState(false),[status,setStatus]=useState(pending?'Importbestätigung ausstehend.':'')
   const [createdId,setCreatedId]=useState('')
@@ -117,7 +117,7 @@ function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
       const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())
       const validated=parseAnyBlueprint(raw)
       if(seq!==generation.current)return
-      if(validated.version===3){setStatus('Bauplan V3 über die ZIP-Vorprüfung importieren.');return}
+      if(validated.version===3||validated.version===4){setStatus('Bauplan V'+validated.version+' über die ZIP-Vorprüfung importieren.');return}
       setSource(raw);setPreview(validated)
     }catch{if(seq===generation.current)setStatus('Ungültige Bauplandatei. Bitte Dateiversion, Gegenstände, Rezeptverweise und Dateigröße prüfen (V1 bis 4 KiB, V2 bis 256 KiB).')}
   }

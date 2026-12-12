@@ -378,3 +378,101 @@ test('V3 erhält Gegenstandsregeln und Preisarten, Spieler sehen nur persönlich
     expect((await display.request.get(origin+prefix+'/items')).status()).toBe(401)
   }finally{await Promise.all([player.close(),display.close()])}
 })
+
+test('V4 bindet Klassenquellen an Spezialisierungen und zeigt nur die zugewiesene Spielerreferenz',async({page,browser})=>{
+  const klass={id:'Weg-H',name:'Synthetische Pfadkunde',origin:'Übungsklasse',startingLevel:1,
+    attribute:{name:'Weisheit',primary:2,secondary:1},starting:{context:'Mit Ausrüstung, vor Zusatzmodifikator',values:[{key:'LP-Quelle',value:27}]},
+    loadout:{gold:14,page:1,equipment:[{sourceId:'Gear-1',name:'Synthetische Laterne'}],inventory:[]},
+    abilities:[{id:'Light-A',name:'Übungslicht',timing:'Vor der Bewegung',text:'Manuell Licht auswerten.',execution:'Manuell'}],
+    progression:[{level:2,text:'Heutige Regel am fiktiven Weg.',status:'Gültig'},{level:4,text:'Spätere Übungsregel.',status:'Gültig'}],
+    source:{document:'Synthetischer Quellenbeleg',pages:[{page:1,text:'Private Quellseite der synthetischen Bibliothek.'}]}}
+  const specialization={id:'Spec-I',classId:klass.id,name:'Fiktive Wegwacht',availableAtLevel:2,sourcePages:[1],execution:'Manuell'}
+  const plan={version:4,items:[],recipes:[],classes:[klass],specializations:[specialization]}
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden'}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin
+  const zipEndpoint=origin+'/api/dm/campaign-archives'
+  const post=(path:string,data:object)=>page.request.post(origin+path,{headers:{origin},data})
+  const get=async(path:string)=>(await(await page.request.get(origin+path)).json())
+  const preview=(raw:unknown)=>page.request.post(zipEndpoint+'/preview',{headers:{origin,'content-type':'application/zip'},data:zip(members(raw))})
+  expect((await post('/api/dm/blueprints/import',{source:JSON.stringify(plan),name:'JSON V4',requestId:randomUUID()})).status()).toBe(400)
+  for(const bad of [
+    {...plan,specializations:[{...specialization,classId:'Foreign-Class'}]},
+    {...plan,specializations:[{...specialization,sourcePages:[2]}]},
+    {...plan,specializations:[specialization,specialization]},
+    {...plan,classes:[{...klass,starting:{...klass.starting,context:''}}]}
+  ])expect((await preview(bad)).status()).toBe(400)
+
+  const {id:other}=await(await post('/api/dm/campaigns',{name:'Andere Klassenbibliothek'})).json()
+  const otherPrefix='/api/dm/campaigns/'+other
+  const {id:legacy}=await(await post(otherPrefix+'/class-profiles',{name:'Vorhandene Klasse',specialization:'Vorhandener Pfad',requestId:randomUUID()})).json()
+  const beforeOther=await get(otherPrefix+'/class-profiles')
+  const before=await get('/api/dm/campaigns')
+  const name='Synthetische Klassenquellen'
+  const upload=page.getByRole('region',{name:'ZIP-Vorprüfung'})
+  await upload.getByLabel('Kampagnenpaket ZIP').setInputFiles({name:'synthetische-klassen.zip',mimeType:'application/zip',buffer:zip(members(plan))})
+  await upload.getByRole('button',{name:'ZIP prüfen',exact:true}).click()
+  await expect(upload.getByRole('status')).toContainText('1 Klassen · 1 Spezialisierungen')
+  expect(await get('/api/dm/campaigns')).toEqual(before)
+  await upload.getByLabel('Kampagnenname für ZIP').fill(name)
+  await upload.getByRole('button',{name:'ZIP-Übernahme bestätigen',exact:true}).click()
+  await expect(upload.getByText('Kampagne gespeichert.',{exact:true})).toBeVisible()
+  const imported=(await get('/api/dm/campaigns')).filter((row:{name:string})=>row.name===name)
+  expect(imported).toHaveLength(1)
+  const prefix='/api/dm/campaigns/'+imported[0].id
+  const {profiles}=await get(prefix+'/class-profiles')
+  expect(profiles).toMatchObject([{features:{},reference:{class:klass,specialization}}])
+  expect(await get(prefix+'/blueprint')).toEqual(plan)
+  expect(await get(otherPrefix+'/class-profiles')).toEqual(beforeOther)
+  expect((await get(prefix)).characters).toEqual([])
+
+  const library=page.getByRole('region',{name:'Importierte Klassenbibliothek'})
+  const card=library.getByText(klass.name+' · '+specialization.name,{exact:true})
+  await card.click()
+  await expect(library.getByText(klass.starting.context,{exact:true})).toBeVisible()
+  await expect(library.getByText('27',{exact:true})).toBeVisible()
+  await library.getByText('Regeltext Seite 1',{exact:true}).click()
+  await expect(library.getByText(klass.source.pages[0].text,{exact:true})).toBeVisible()
+
+  expect((await post(prefix+'/characters',{name:'Testfigur',hp:9,maxHp:15,level:2,archetype:'Eigene Werte'})).status()).toBe(204)
+  const hero=(await get(prefix)).characters[0]
+  const player=await browser.newPage({viewport:{width:390,height:844}})
+  const display=await browser.newPage({viewport:{width:1280,height:720}})
+  try{
+    const {code}=await(await post(prefix+'/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers:{origin},data:{code,name:'Testgast'}})).status()).toBe(204)
+    const member=(await get(prefix)).members[0]
+    expect((await post(prefix+'/members/'+member.id,{character:hero.id})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect(player.getByRole('heading',{name:'Testfigur',exact:true})).toBeVisible()
+    expect((await(await player.request.get(origin+'/api/player')).json()).classReference).toBeNull()
+
+    const assignment=prefix+'/characters/'+hero.id+'/class-profile'
+    expect((await post(assignment,{profileId:legacy,requestId:randomUUID()})).status()).toBe(404)
+    await page.reload()
+    await page.getByRole('button',{name,exact:true}).click()
+    const picker=page.getByRole('combobox',{name:'Klassenvorlage für Testfigur',exact:true})
+    await picker.selectOption(profiles[0].id)
+    const saved=page.waitForResponse(response=>response.url()===origin+assignment&&response.request().method()==='POST')
+    await picker.locator('xpath=ancestor::form[1]').getByRole('button',{name:'Klassenprofil speichern'}).click()
+    expect((await saved).status()).toBe(204)
+    await player.reload()
+    await expect(player.getByText(klass.name+' · '+specialization.name,{exact:true})).toBeVisible()
+    await player.getByText('Importierte Klassenregeln',{exact:true}).click()
+    await expect(player.getByText(klass.progression[0].text,{exact:true})).toBeVisible()
+    await expect(player.getByText(klass.progression[1].text,{exact:true})).toHaveCount(0)
+    await expect(player.getByText(klass.source.pages[0].text,{exact:true})).toHaveCount(0)
+    const sheet=await(await player.request.get(origin+'/api/player')).json()
+    expect(sheet).toMatchObject({archetype:'Eigene Werte',hp:9,maxHp:15,level:2,classFeatures:[],inventory:[],gold:0,
+      classReference:{availableAtLevel:2,abilities:[{name:klass.abilities[0].name,timing:klass.abilities[0].timing,text:klass.abilities[0].text}],
+        progression:[{level:2,text:klass.progression[0].text}]}})
+    expect(sheet.classReference).not.toHaveProperty('starting')
+    expect((await player.request.get(origin+prefix+'/class-profiles')).status()).toBe(401)
+    await page.getByRole('button',{name:'Beamer verbinden'}).click()
+    await display.goto(await page.getByLabel('Beamerlink').inputValue())
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(origin+prefix+'/class-profiles')).status()).toBe(401)
+  }finally{await Promise.all([player.close(),display.close()])}
+})

@@ -137,6 +137,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
         const sha256=digest(req.body)
         const preview:CampaignArchivePreview={archiveVersion:1,sha256,
           blueprintVersion:blueprint.version,items:blueprint.items.length,recipes:blueprint.recipes.length,
+          ...(blueprint.version===4?{classes:blueprint.classes.length,specializations:blueprint.specializations.length}:{}),
           ticket:blueprint.version!==1?issueTicket(sessionId(req.headers.cookie),sha256):null}
         return preview
       }
@@ -171,7 +172,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
       }
       try{
         const plan=readCampaignArchive(req.body)
-        if(plan.version===1)return res.code(400).send({error:'Die ZIP-Übernahme benötigt einen Bauplan V2 oder V3 mit stabilen Gegenstands-IDs.'})
+        if(plan.version===1)return res.code(400).send({error:'Die ZIP-Übernahme benötigt einen Bauplan ab V2 mit stabilen Gegenstands-IDs.'})
         const id=materialize(db,name,randomUUID(),plan,hash)
         return id?{id}:res.code(409).send({error:'Dieser Bauplan oder Kampagnenname wurde bereits für eine ZIP-Übernahme verwendet. Die bestehende Kampagne bleibt erhalten.'})
       }catch(error){
