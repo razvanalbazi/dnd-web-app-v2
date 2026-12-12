@@ -1363,3 +1363,69 @@ test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',as
     expect((await get('/shop')).offers).toHaveLength(3)
   }finally{await guest.close()}
 })
+
+test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beamer',async({page,browser})=>{
+  const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
+  const rows=[
+    {id:'Test-Karte',title:'Private Testbrücke',region:'Testbezirk',order:2,mode:'map',
+      image:hash('Test-Bild'),thumbnail:hash('Test-Miniatur'),animationGround:hash('Test-Untergrund'),
+      width:800,height:450,imageHasGrid:true,gridClip:'Manueller Rasterausschnitt',
+      grid:{columns:12,rows:7,cellWidthPixels:66,cellHeightPixels:64.25,origin:'oben links',kind:'orthogonal',coordinates:'Zellen'},
+      motion:[{kind:'Testwasser',areas:[[[1,2],[4,2],[4,8]]],strength:0.65,asset:hash('Ebene')}]},
+    {id:'Test-Landschaft',title:'Privater Testhimmel',region:'Testbezirk',order:1,mode:'atmosphere',
+      image:hash('Test-Himmel'),thumbnail:hash('Test-Himmel-Miniatur'),animationGround:null,width:800,height:450,imageHasGrid:false,
+      grid:{columns:0,rows:0,cellWidthPixels:0,cellHeightPixels:0,origin:'oben links',kind:'Aus',coordinates:'Aus'},
+      gridClip:null,motion:[]}
+  ]
+  function pack(records:unknown){
+    const data=Buffer.from(JSON.stringify({version:1,scenes:records}))
+    const manifest={format:'spieltisch-scene-library',version:1,files:{'scenes.json':{bytes:data.length,
+      sha256:createHash('sha256').update(data).digest('hex')}}}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'scenes.json',bytes:data}])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Szenenstapel-Testkampagne'
+  const create=(value:string)=>page.request.post(origin+'/api/dm/campaigns',{headers,data:{name:value}})
+  const {id}=await (await create(name)).json(),other=await (await create('Getrennte Szenen-Testkampagne')).json()
+  const base=origin+'/api/dm/campaigns/'+id,projection=base+'/projection',endpoint=base+'/scene-archives'
+  const data=pack(rows)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  await page.getByRole('button',{name:'Beamer verbinden'}).click()
+  const display=await browser.newPage({viewport:{width:1280,height:720}})
+  const player=await browser.newPage({viewport:{width:390,height:844}})
+  try{
+    await display.goto(await page.getByLabel('Beamerlink').inputValue())
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    const before=await (await page.request.get(projection)).json()
+    expect((await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:pack([
+      {...rows[0],motion:[{kind:'Test',asset:'https://example.invalid/asset'}]}
+    ])})).status()).toBe(400)
+    expect((await page.request.post(endpoint+'/import',{headers:zipHeaders,data})).status()).toBe(409)
+    await page.getByText('Szenenbibliothek',{exact:true}).click()
+    const section=page.getByRole('region',{name:'Szenenstapel'})
+    await section.getByLabel('Szenenpaket ZIP').setInputFiles({name:'szenen.zip',mimeType:'application/zip',buffer:data})
+    await section.getByRole('button',{name:'Szenenstapel prüfen'}).click()
+    await expect(section.getByText('2 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+    expect(await (await page.request.get(base+'/scene-library')).json()).toEqual({scenes:[]})
+    await section.getByRole('button',{name:'Szenenstapel übernehmen'}).click()
+    await expect(section.getByRole('status')).toContainText('2 Szenen übernommen')
+    await page.getByText('Private Testbrücke · Taktische Karte',{exact:true}).click()
+    await expect(page.getByText('12 × 7 Felder · 66 × 64.25 Pixel je Feld',{exact:true})).toBeVisible()
+    await expect(page.getByText('Bewegungsebenen: Testwasser',{exact:true})).toBeVisible()
+    expect(await (await page.request.get(base+'/scene-library')).json()).toEqual({scenes:[rows[1],rows[0]]})
+    expect(await (await page.request.get(origin+'/api/dm/campaigns/'+other.id+'/scene-library')).json()).toEqual({scenes:[]})
+    expect(await (await page.request.get(projection)).json()).toEqual(before)
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(base+'/scene-library')).status()).toBe(401)
+    const {code}=await (await page.request.post(base+'/invite',{headers,data:{}})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers,data:{code,name:'Testgast'}})).status()).toBe(204)
+    expect((await player.request.get(base+'/scene-library')).status()).toBe(401)
+    const again=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data})).json()
+    expect(again).toMatchObject({added:0,unchanged:2,conflicts:[]})
+  }finally{await Promise.all([display.close(),player.close()])}
+})
