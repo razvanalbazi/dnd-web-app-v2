@@ -1,3 +1,4 @@
+import {ItemBatch} from './item-batches.tsx'
 import {attributes} from '../shared/sheet.ts'
 import type {EquipmentProfile} from '../shared/equipment.ts'
 import {ItemCard,hasItemDetails,type ItemTraits} from './item-card.tsx'
@@ -289,6 +290,7 @@ function CampaignInventory({id,characters}:{id:string,characters:Character[]}){
 
   return <section id="dm-inventory" className="dm-admin-section" aria-label="Gegenstandsbibliothek">
     <h3>Gegenstandsbibliothek</h3>
+    <ItemBatch campaign={id} onImported={()=>setAttempt(a=>a+1)}/>
     {error&&<div role="alert">{error} <button type="button" onClick={()=>setAttempt(a=>a+1)}>Bibliothek erneut laden</button></div>}
     <div className="inventory-workbench">
       <TemplateForm campaign={id} onCreated={addTemplate}/>

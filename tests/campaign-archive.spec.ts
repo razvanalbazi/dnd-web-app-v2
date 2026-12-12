@@ -627,3 +627,71 @@ test('Medien-ZIP ergänzt eine vorhandene Klasse; nur die gebundene Spielerfigur
     expect((await owner.request.get(playerUrl)).status()).toBe(404)
   }finally{await Promise.all([owner.close(),other.close(),display.close()])}
 })
+
+test('Ein V3-Stapel ergänzt 484 synthetische Vorlagen einmalig in einer vorhandenen Kampagne',async({page,browser})=>{
+  const card=(n:number)=>({
+    id:'Stapel-'+n,name:'Mustergegenstand '+n,rarity:'gewöhnlich',kind:'Werkzeug',category:'Inventar',slot:null,
+    stats:[{label:'Wert',text:'',value:n}],requirements:[],effect:{title:'',text:'',sourceExecution:'Manuell'},timing:[],
+    prices:{baseGold:n,saleGoldAtRank0:null,printedBuyGold:null,offerGold:null,status:'Quelle',upgradeAllowed:false,reference:'Test',saleCardText:''},
+    source:{catalogue:'Test',legacyId:'',anchor:''}
+  })
+  const incoming=Array.from({length:484},(_,index)=>card(index+1))
+  const batch=(items:typeof incoming)=>zip(members({version:3,items,recipes:[]}))
+  const archive=batch(incoming),title='Synthetische bestehende Kampagne'
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin,'content-type':'application/zip'}
+  const post=(path:string,data:object)=>page.request.post(origin+path,{headers:{origin},data})
+  const get=async(path:string)=>(await(await page.request.get(origin+path)).json())
+  const {id}=await(await post('/api/dm/campaigns',{name:title})).json()
+  const path='/api/dm/campaigns/'+id
+  const {id:other}=await(await post('/api/dm/campaigns',{name:'Fremder Stapel'})).json()
+  const old=await(await post(path+'/items',{name:'Vorhandener Katalogbestand',description:'',requestId:randomUUID()})).json()
+  const startCampaigns=await get('/api/dm/campaigns')
+  const endpoint=origin+path+'/item-archives'
+  const validate=(bytes:Buffer)=>page.request.post(endpoint+'/preview',{headers,data:bytes})
+  expect((await page.request.post(endpoint+'/import',{headers,data:archive})).status()).toBe(409)
+  const {ticket}=await(await validate(archive)).json()
+  expect((await page.request.post(origin+'/api/dm/campaigns/'+other+'/item-archives/import',{
+    headers:{...headers,'x-archive-ticket':ticket},data:archive})).status()).toBe(409)
+  await page.reload()
+  await page.getByRole('button',{name:title,exact:true}).click()
+  const panel=page.getByRole('region',{name:'Gegenstandsstapel'})
+  await panel.getByLabel('Gegenstandspaket ZIP').setInputFiles({name:'synthetisch.zip',mimeType:'application/zip',buffer:archive})
+  await panel.getByRole('button',{name:'Stapel prüfen'}).click()
+  await expect(panel.getByText('484 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect((await get(path+'/items')).items).toHaveLength(1)
+  await panel.getByRole('button',{name:'Stapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('484 Vorlagen übernommen · 0 unverändert.')
+  const select=page.getByLabel('Gegenstand vergeben')
+  await select.selectOption({label:'Mustergegenstand 484'})
+  await page.getByLabel('Details zu Mustergegenstand 484').click()
+  await expect(page.getByText('484 Gold',{exact:true})).toBeVisible()
+  const {items}=await get(path+'/items')
+  expect(items).toHaveLength(485)
+  expect(items).toEqual(expect.arrayContaining([expect.objectContaining({id:old.id}),expect.objectContaining({card:card(484)})]))
+  const replay=await page.request.post(endpoint+'/import',{headers:{...headers,'x-archive-ticket':ticket},data:archive})
+  expect(await replay.json()).toMatchObject({added:0,unchanged:484,conflicts:[]})
+  const changed=batch([{...card(1),name:'Abweichende Vorlage'},card(485)])
+  const conflict=await(await validate(changed)).json()
+  expect(conflict).toMatchObject({added:1,unchanged:0,conflicts:['Stapel-1']})
+  expect(conflict).not.toHaveProperty('ticket')
+  expect((await get(path+'/items')).items).toEqual(items)
+  expect((await get('/api/dm/campaigns/'+other+'/items')).items).toEqual([])
+  expect(await get('/api/dm/campaigns')).toEqual(startCampaigns)
+  expect((await get(path+'/shop')).offers).toEqual([])
+
+  const player=await browser.newPage()
+  try{
+    expect((await post(path+'/characters',{name:'Testfigur im Stapel',hp:8})).status()).toBe(204)
+    const {code}=await(await post(path+'/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers:{origin},data:{name:'Testgast',code}})).status()).toBe(204)
+    const table=await get(path)
+    expect((await post(path+'/members/'+table.members[0].id,{character:table.characters[0].id})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect(player.getByText('Dein Inventar ist leer.')).toBeVisible()
+    expect((await player.request.post(endpoint+'/preview',{headers,data:archive})).status()).toBe(401)
+  }finally{await player.close()}
+})

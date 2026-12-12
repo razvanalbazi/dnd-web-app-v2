@@ -1,3 +1,4 @@
+import {applyItemBatch,previewItemBatch} from './item-batches.ts'
 import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto'
 import {crc32,inflateRawSync} from 'node:zlib'
 import type {FastifyInstance} from 'fastify'
@@ -180,6 +181,31 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           if(!confirm)return {sourceId:portrait.sourceId,className:target.name,width:portrait.width,height:portrait.height,ticket:issueTicket(session,scope)}
           const receipt=storePortrait(db,campaign,portrait)
           return receipt??res.code(409).send({error:'Diese Medien-ID gehört bereits zu einem anderen Porträt.'})
+        }catch(error){
+          if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+          throw error
+        }
+      })
+    }
+    for(const confirm of [false,true]){
+      const path='/api/dm/campaigns/:campaign/item-archives/'+(confirm?'import':'preview')
+      scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
+        if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
+          return res.code(415).send({error:'ZIP als application/zip senden.'})
+        }
+        const {campaign}=req.params
+        const scope=campaign+':item-batch:'+digest(req.body),session=sessionId(req.headers.cookie)
+        if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
+          return res.code(409).send({error:'Den Gegenstandsstapel erneut für diese Kampagne vorprüfen.'})
+        }
+        try{
+          const plan=readCampaignArchive(req.body)
+          requireValid(plan.version===3&&plan.recipes.length===0,'Für den Gegenstandsstapel einen Bauplan V3 ohne Rezepte verwenden.')
+          const result=(confirm?applyItemBatch:previewItemBatch)(db,campaign,plan.items)
+          if(!result)return res.code(404).send({error:'Kampagne nicht gefunden.'})
+          const summary={added:result.added.length,unchanged:result.unchanged,conflicts:result.conflicts}
+          if(confirm&&result.conflicts.length)return res.code(409).send({...summary,error:'Der Stapel enthält abweichende Vorlagen. Es wurde nichts übernommen.'})
+          return {...summary,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
           if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
           throw error

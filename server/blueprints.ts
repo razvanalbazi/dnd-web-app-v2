@@ -1,3 +1,4 @@
+import {insertItemCard} from './item-batches.ts'
 import {insertClassReferences} from './class-profiles.ts'
 import {randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
@@ -78,7 +79,6 @@ export function materialize(db:DatabaseSync,name:string,request:string,plan:AnyB
     const ids=new Map<string,string>()
     const item=db.prepare('INSERT INTO items(id,campaign,request,name,description) VALUES(?,?,?,?,?)')
     const detail=db.prepare('INSERT INTO blueprint_items(campaign,item,slug,rarity,value) VALUES(?,?,?,?,?)')
-    const cards=db.prepare('INSERT INTO blueprint_item_cards(campaign,item,card) VALUES(?,?,?)')
     if(plan.version===1){
       for(const entry of plan.items){
         const id=randomUUID()
@@ -87,11 +87,13 @@ export function materialize(db:DatabaseSync,name:string,request:string,plan:AnyB
       }
     }else{
       for(const entry of plan.items){
-        const id=randomUUID()
-        item.run(id,campaign,randomUUID(),entry.name,'')
-        if('prices' in entry)cards.run(campaign,id,JSON.stringify(entry))
-        else detail.run(campaign,id,entry.id,entry.rarity,entry.value)
-        ids.set(entry.id,id)
+        if('prices' in entry)ids.set(entry.id,insertItemCard(db,campaign,entry))
+        else{
+          const id=randomUUID()
+          item.run(id,campaign,randomUUID(),entry.name,'')
+          detail.run(campaign,id,entry.id,entry.rarity,entry.value)
+          ids.set(entry.id,id)
+        }
       }
     }
     const recipe=db.prepare(`INSERT INTO shop_services(id,campaign,kind,input,quantity,output,price,open)

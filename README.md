@@ -93,6 +93,10 @@ Im NSC-Verzeichnis verwaltet die Spielleitung Name, Rolle und private Notizen je
 Die Chronik hält Einträge der Spielleitung mit Serverzeit fest. Das Kompendium durchsucht Gegenstände, Klassenprofile, NSCs und Quests der gewählten Kampagne. Mit „Nachschlagen“ öffnet der DM die Details aus der jeweiligen Quelle.
 
 
+### Gegenstandsstapel in eine bestehende Kampagne übernehmen
+
+In der Gegenstandsbibliothek das ZIP-Paket unter „Gegenstandsstapel“ vorprüfen und bestätigen. Das Paket verwendet das herkömmliche Bauplan-ZIP mit einem V3-Bauplan ohne Rezepte. Die Vorschau zeigt neue und unveränderte Vorlagen sowie Konflikte. Unveränderte Quell-IDs werden wiedererkannt. Enthält der Stapel eine bereits belegte Quell-ID mit abweichenden Werten, bleibt die gesamte Bibliothek unverändert. Die Übernahme fügt Katalogvorlagen hinzu. Die Spielleitung vergibt Gegenstände und öffnet Angebote weiterhin ausdrücklich. Bilddateien sind in diesem Stapelformat nicht enthalten.
+
 ### Porträtpaket in eine bestehende Kampagne übernehmen
 
 In der gewünschten Kampagne unter „Charaktere“ das Porträtpaket prüfen und anschließend den Import bestätigen. Das Medien-ZIP enthält genau die beiden Dateien **manifest.json** und **portrait.png** im Archivstamm. Das Manifest verwendet **spieltisch-campaign**, Version 2, mit Dateigröße und SHA-256 für **portrait.png**. Unter **media** steht **version: 1** und unter **entries** genau ein Eintrag mit **id**, **kind: portrait**, **file: portrait.png** und **classId**. Die Klassen-Quell-ID muss bereits in der gewählten Kampagne importiert sein.
