@@ -52,6 +52,27 @@ def check_global_keys(db, table, selector, campaign):
             raise ValueError("Ein globaler Katalogschlüssel ist bereits vergeben.")
 
 
+def verify_encounter_links(db, schema, campaign):
+    try:
+        roster = {
+            source_id: {variant["partySize"] for variant in json.loads(content)["variants"]}
+            for source_id, content in db.execute(
+                f"SELECT source_id,content FROM {schema}.enemy_import_sources WHERE campaign=?", (campaign,)
+            )
+        }
+        for content, in db.execute(
+            f"SELECT content FROM {schema}.encounter_import_sources WHERE campaign=?", (campaign,)
+        ):
+            for variant in json.loads(content)["variants"]:
+                size = variant["partySize"]
+                for opponent in variant["roster"]:
+                    sizes = roster.get(opponent["enemyId"], set())
+                    if size not in sizes and None not in sizes:
+                        raise ValueError("Eine Begegnung verweist auf eine fehlende Gegnervariante.")
+    except (TypeError, KeyError) as error:
+        raise ValueError("Ungültige Quellstruktur einer Begegnungsvorlage.") from error
+
+
 def add_catalogue(db, source, campaign, apply):
     db.execute("PRAGMA trusted_schema=OFF")
     db.execute("PRAGMA foreign_keys=ON")
@@ -66,6 +87,7 @@ def add_catalogue(db, source, campaign, apply):
     try:
         if db.execute("SELECT 1 FROM main.campaigns WHERE id=?", (campaign,)).fetchone():
             raise ValueError("Diese Kampagne ist bereits vorhanden. Der Zielstand bleibt erhalten.")
+        verify_encounter_links(db, 'source', campaign)
         counts = {}
         for table in TABLES:
             source_columns = db.execute(f"PRAGMA source.table_info({table})").fetchall()
@@ -79,6 +101,7 @@ def add_catalogue(db, source, campaign, apply):
             if apply:
                 db.execute(f"INSERT INTO main.{table} {rows}", (campaign,))
         if apply:
+            verify_encounter_links(db, "main", campaign)
             if db.execute("PRAGMA main.foreign_key_check").fetchone() is not None:
                 raise ValueError("Übernahme enthält ungültige Verweise.")
             db.execute("COMMIT")

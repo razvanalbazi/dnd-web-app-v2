@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -30,8 +31,14 @@ class TransferTest(unittest.TestCase):
             db.execute("INSERT INTO campaigns VALUES(?)", (campaign,))
             for table in CATALOGUE.TABLES[1:]:
                 uniqueness = " UNIQUE" if table == "items" else ""
-                db.execute(f"CREATE TABLE {table}(campaign TEXT REFERENCES campaigns(id),content BLOB{uniqueness})")
-                db.execute(f"INSERT INTO {table} VALUES(?,?)", (campaign, b"synthetic " + campaign.encode()))
+                if table == "enemy_import_sources":
+                    db.execute(f"CREATE TABLE {table}(campaign TEXT REFERENCES campaigns(id),source_id TEXT,content TEXT)")
+                    db.execute(f"INSERT INTO {table} VALUES(?,?,?)",
+                               (campaign, "enemy", json.dumps({"variants": [{"partySize": 5}]})))
+                else:
+                    db.execute(f"CREATE TABLE {table}(campaign TEXT REFERENCES campaigns(id),content BLOB{uniqueness})")
+                    content = json.dumps({"variants": [{"partySize": 5, "roster": [{"enemyId": "enemy"}]}]})                         if table == "encounter_import_sources" else b"synthetic " + campaign.encode()
+                    db.execute(f"INSERT INTO {table} VALUES(?,?)", (campaign, content))
             for table in ("sessions", "dm_credential", "members", "characters", "character_portraits", "item_artwork_releases", "scenes"):
                 db.execute(f"CREATE TABLE {table}(content BLOB)")
                 db.execute(f"INSERT INTO {table} VALUES(?)", (b"synthetic " + campaign.encode(),))
@@ -78,6 +85,20 @@ class TransferTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bereits vergeben"):
             CATALOGUE.transfer(self.source, self.target, None)
         self.assertEqual(self.target.read_bytes(), before)
+
+    def test_preview_requires_matching_opponent_variant(self):
+        for size in (4, None):
+            with self.subTest(size=size):
+                with sqlite3.connect(self.source) as db:
+                    if size is None:
+                        db.execute("DELETE FROM enemy_import_sources")
+                    else:
+                        db.execute("UPDATE enemy_import_sources SET content=?",
+                                   (json.dumps({"variants": [{"partySize": size}]}),))
+                with self.assertRaisesRegex(ValueError, "fehlende Gegnervariante"):
+                    CATALOGUE.transfer(self.source, self.target, None)
+        with sqlite3.connect(self.target) as db:
+            self.assertEqual(db.execute("SELECT id FROM campaigns").fetchall(), [("personal",)])
 
 
 if __name__ == "__main__":
