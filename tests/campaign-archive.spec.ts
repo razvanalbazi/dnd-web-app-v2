@@ -1303,6 +1303,10 @@ test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',as
   await expect(page.getByText('Begegnungskarte als privater Entwurf vorbereitet.',{exact:true})).toBeVisible()
   expect(await get('/projection')).toMatchObject({draft:mapItem.title,black:1,published:null,mapSources:{draft:mapItem.id,live:null}})
 
+  const encounterSelection=page.getByRole('combobox',{name:'Begegnungsvorlage',exact:true})
+  await encounterSelection.selectOption('')
+  await expect(page.getByText('Begegnungskarte als privater Entwurf vorbereitet.',{exact:true})).toHaveCount(0)
+  await encounterSelection.selectOption(encounter.id)
   await page.getByRole('button',{name:'Variante für 5 Helden übernehmen'}).click()
   await page.getByLabel('Testkristall · Auswahl bis 2').fill('1')
   await expect(page.getByLabel('Gegner-LP',{exact:true})).toHaveValue('20')

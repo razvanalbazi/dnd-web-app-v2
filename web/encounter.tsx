@@ -266,7 +266,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
     <details><summary>Begegnungsbibliothek</summary>
       <ArchiveBatch base={base} mode="encounters" onImported={()=>refreshPresets(value=>value+1)}/>
       {presetError&&<p role="alert">{presetError}</p>}
-      <label>Begegnungsvorlage<select value={presetKey} onChange={event=>setPresetKey(event.currentTarget.value)}>
+      <label>Begegnungsvorlage<select value={presetKey} disabled={mapBusy} onChange={event=>{setPresetKey(event.currentTarget.value);setMapStatus('')}}>
         <option value="">Vorlage auswählen</option>
         {presets.map(entry=>
           <option key={entry.id} value={entry.id}>{entry.name} · {entry.id}</option>)}
