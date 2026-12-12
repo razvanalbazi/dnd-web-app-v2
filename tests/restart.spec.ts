@@ -1,13 +1,13 @@
+import {caseDir,testServerEnv} from './test-environment.ts'
 import {test,expect} from '@playwright/test'
 import {spawn,execFileSync} from 'node:child_process'
 import {DatabaseSync} from 'node:sqlite'
 import {once} from 'node:events'
-import {mkdtempSync,readFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
- const dir=mkdtempSync(join(tmpdir(),'spieltisch-restart-')),origin='http://127.0.0.1:43173'
- const start=(dataDir=dir)=>spawn(process.execPath,['server/start.ts'],{env:{...process.env,DATA_DIR:dataDir,BUILD_DIR:'.test-dist',PORT:'43173'},stdio:['ignore','pipe','inherit']})
+ const dir=caseDir(),origin='http://127.0.0.1:43173'
+ const start=(dataDir=dir)=>spawn(process.execPath,['server/start.ts'],{env:testServerEnv(dataDir,43173),stdio:['ignore','pipe','inherit']})
  let child=start()
  async function ready(){await expect.poll(async()=>{try{return(await request.get(origin)).status()}catch{return 0}}).toBe(200)}
  async function stop(){if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill();await ended}}

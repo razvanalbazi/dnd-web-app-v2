@@ -1,13 +1,13 @@
+import {caseDir,testServerEnv} from './test-environment.ts'
 import { test, expect } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {  readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', async ({request}) => {
-  const dir = mkdtempSync(join(tmpdir(), 'spieltisch-profil-'))
+  const dir = caseDir()
   const db = new DatabaseSync(join(dir, 'spieltisch.sqlite'))
   // The v4 tables needed for this fixture match the original campaign migration.
   db.exec(`CREATE TABLE campaigns(id TEXT PRIMARY KEY,name TEXT NOT NULL);
@@ -22,7 +22,7 @@ test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', a
   db.close()
   const origin = 'http://127.0.0.1:43176'
   const child = spawn(process.execPath,['server/start.ts'],{
-    env:{...process.env, PORT:'43176',DATA_DIR:dir,BUILD_DIR:'.test-dist'},stdio:'ignore'
+    env:testServerEnv(dir,43176),stdio:'ignore'
   })
   try {
     await expect.poll(async()=>{try{return (await request.get(origin)).status()}catch{return 0}}).toBe(200)

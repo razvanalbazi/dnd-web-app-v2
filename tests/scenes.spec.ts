@@ -1,9 +1,9 @@
+import {caseDir,testServerEnv} from './test-environment.ts'
 import {test,expect} from '@playwright/test'
 import {spawn} from 'node:child_process'
 import {createHash,randomBytes} from 'node:crypto'
 import {once} from 'node:events'
-import {mkdtempSync,readFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import Fastify from 'fastify'
@@ -101,7 +101,7 @@ test('Nur die freigegebene Szene erreicht den Beamer beim Moduswechsel und Recon
 })
 
 test('Schema 8 behält den privaten Kartenentwurf und die bestehende Beamerfreigabe',async({request})=>{
-  const dir=mkdtempSync(join(tmpdir(),'spieltisch-szenen-v8-'))
+  const dir=caseDir()
   const db=new DatabaseSync(join(dir,'spieltisch.sqlite'))
   const token=randomBytes(32).toString('base64url')
   try{
@@ -123,7 +123,7 @@ test('Schema 8 behält den privaten Kartenentwurf und die bestehende Beamerfreig
   }finally{db.close()}
   const origin='http://127.0.0.1:43190'
   const child=spawn(process.execPath,['server/start.ts'],{
-    env:{...process.env,PORT:'43190',DATA_DIR:dir,BUILD_DIR:'.test-dist'},stdio:'ignore'
+    env:testServerEnv(dir,43190),stdio:'ignore'
   })
   try{
     await expect.poll(async()=>{try{return(await request.get(origin)).status()}catch{return 0}}).toBe(200)

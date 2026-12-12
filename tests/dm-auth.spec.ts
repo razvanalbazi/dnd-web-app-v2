@@ -1,14 +1,15 @@
+import {caseDir,testServerEnv} from './test-environment.ts'
 import {expect,test,type Page} from '@playwright/test'
-import {execFileSync,spawn,type ChildProcess} from 'node:child_process'
+import {execFileSync,spawnSync,spawn,type ChildProcess} from 'node:child_process'
 import {once} from 'node:events'
-import {existsSync,mkdtempSync,readFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {existsSync,mkdirSync,readFileSync,symlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
 test('Persönlicher DM-Zugang rotiert Sitzungen, übersteht Neustart und bleibt aus portablen Sicherungen ausgeschlossen',async({browser,playwright})=>{
   test.setTimeout(60000)
-  const root=mkdtempSync(join(tmpdir(),'spieltisch-dm-auth-')),dir=join(root,'synthetic'),origin='http://127.0.0.1:43179'
+  const root=caseDir(),dir=join(root,'synthetic'),origin='http://127.0.0.1:43179'
+  mkdirSync(dir,{mode:0o700})
   const headers={origin},cookie='dm_auth-fixture'
   let child:ChildProcess|undefined
   const admin=await browser.newPage(),other=await browser.newPage(),local=await browser.newPage()
@@ -16,10 +17,8 @@ test('Persönlicher DM-Zugang rotiert Sitzungen, übersteht Neustart und bleibt 
   const player=await playwright.request.newContext({baseURL:origin})
   const display=await playwright.request.newContext({baseURL:origin})
   const post=(page:Page,path:string,data:object)=>page.request.post(origin+path,{headers,data})
-  const procEnv={...process.env,PORT:'43179',TABLE_HOST:'127.0.0.1',TABLE_DM_COOKIE_SCOPE:'auth-fixture',
-    TABLE_TLS_KEY:undefined,TABLE_TLS_CERT:undefined,BUILD_DIR:'.test-dist'}
   async function start(data=dir){
-    child=spawn(process.execPath,['server/start.ts'],{env:{...procEnv,DATA_DIR:data},stdio:'ignore'})
+    child=spawn(process.execPath,['server/start.ts'],{env:testServerEnv(data,43179,undefined,'auth-fixture'),stdio:'ignore'})
     await expect.poll(async()=>{try{return(await anonymous.get('/api/login',{timeout:1000})).status()}catch{return 0}}).toBe(200)
   }
   async function stop(){
@@ -53,6 +52,23 @@ test('Persönlicher DM-Zugang rotiert Sitzungen, übersteht Neustart und bleibt 
     await expect(admin.getByText(/Persönlicher Zugang gespeichert/)).toBeVisible()
     expect((await other.request.get(origin+'/api/dm')).status()).toBe(401)
     expect((await anonymous.post('/api/login',{headers,data:{key:bootstrap}})).status()).toBe(401)
+    const retiredKey=readFileSync(join(dir,'dm-key'),'utf8')
+    expect(retiredKey).not.toBe(bootstrap)
+    await stop()
+    const beforeDowngrade=readFileSync(join(dir,'spieltisch.sqlite'))
+    const legacy=caseDir()
+    const snapshot=join(legacy,'legacy-server.tar')
+    execFileSync('git',['archive','--output='+snapshot,'6bf65faa1be0418d954713efcc650faadf11b057','server','shared','package.json'])
+    execFileSync('tar',['-xf',snapshot,'-C',legacy])
+    symlinkSync(join(process.cwd(),'node_modules'),join(legacy,'node_modules'),'dir')
+    const older=spawnSync(process.execPath,['server/start.ts'],{cwd:legacy,env:testServerEnv(dir,43179),encoding:'utf8',timeout:6000})
+    expect(older.error).toBeUndefined()
+    expect(older.status).not.toBe(0)
+    expect(older.stderr).toContain('Unbekannte Datenbankversion')
+    expect(readFileSync(join(dir,'spieltisch.sqlite')).equals(beforeDowngrade)).toBe(true)
+    expect(readFileSync(join(dir,'dm-key'),'utf8')).toBe(retiredKey)
+    await start()
+
     await login(other,'PIN oder Passwort','012345','Kontrollgerät')
     await login(local,'PIN oder Passwort','012345')
     const permanent=(await admin.context().cookies()).find(c=>c.name===cookie)

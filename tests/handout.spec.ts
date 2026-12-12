@@ -1,17 +1,17 @@
+import {caseDir,testServerEnv} from './test-environment.ts'
 import { test, expect, type Page } from '@playwright/test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {  readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 test('Handout privat entwerfen, gezielt veröffentlichen, nach Neustart widerrufen',async({page,browser})=>{
   test.setTimeout(60_000)
   const port='43294'
   const origin='http://127.0.0.1:'+port
-  const dir=mkdtempSync(join(tmpdir(),'spieltisch-handout-test-'))
+  const dir=caseDir()
   const start=()=>spawn(process.execPath,['server/start.ts'],{
-    env:{...process.env,PORT:port,DATA_DIR:dir,BUILD_DIR:'.test-dist'},stdio:'ignore'
+    env:testServerEnv(dir,Number(port)),stdio:'ignore'
   })
   let processUnderTest=start()
   const own=await browser.newPage({viewport:{width:390,height:844}})

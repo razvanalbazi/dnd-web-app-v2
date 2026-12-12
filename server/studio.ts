@@ -1,3 +1,4 @@
+import {studioNetwork} from './studio-network.ts'
 import {spawn,execFileSync} from 'node:child_process'
 import {createHash,randomUUID} from 'node:crypto'
 import {mkdirSync,realpathSync,existsSync,rmSync,renameSync,writeFileSync,readFileSync,closeSync,openSync,unlinkSync,statSync} from 'node:fs'
@@ -9,7 +10,7 @@ import {fileURLToPath} from 'node:url'
 process.umask(0o077)
 const root=realpathSync(fileURLToPath(new URL('..',import.meta.url)))
 const [command,approved]=process.argv.slice(2)
-if(command!=='prepare'&&command!=='start')throw Error('Studio-Aufruf unbekannt.')
+if(command!=='prepare'&&command!=='start'&&command!=='lan')throw Error('Studio-Aufruf unbekannt.')
 const git=(...args:string[])=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim()
 const revision=git('rev-parse','HEAD')
 if(git('status','--porcelain'))throw Error('Studio benötigt einen sauberen, geprüften Arbeitsbaum.')
@@ -50,6 +51,7 @@ if(command==='prepare'){
   atomicText(selected,revision)
   console.log('Studio-Build vorbereitet. Der laufende Server bleibt unverändert.')
 }else{
+  const network=studioNetwork(command==='lan',process.env)
   if(!existsSync(selected)||readFileSync(selected,'utf8')!==revision||!existsSync(join(build,'index.html'))){
     throw Error('Für diesen Commit zuerst npm run studio:prepare -- <geprüfter Commit> ausführen.')
   }
@@ -74,7 +76,7 @@ if(command==='prepare'){
     if(!/^[1-9][0-9]{0,4}$/.test(port)||Number(port)>65535)throw Error('Ungültiger Studio-Port.')
     const instanceScope=createHash('sha256').update(dir).digest('hex').slice(0,16)
     const child=spawn(process.execPath,['server/start.ts'],{cwd:root,stdio:['inherit','pipe','inherit'],env:{
-      ...process.env,PORT:port,DATA_DIR:dir,BUILD_DIR:build,TABLE_DM_COOKIE_SCOPE:instanceScope
+      ...network,PORT:port,DATA_DIR:dir,BUILD_DIR:build,TABLE_DM_COOKIE_SCOPE:instanceScope
     }})
     const stop=()=>child.kill('SIGTERM')
     process.on('SIGINT',stop);process.on('SIGTERM',stop)

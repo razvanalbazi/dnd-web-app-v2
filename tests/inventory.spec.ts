@@ -1,16 +1,16 @@
+import {caseDir,testServerEnv} from './test-environment.ts'
 import {test,expect,type Page} from '@playwright/test'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync,readFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 
 test('DM vergibt einen Gegenstand einmalig und nur an die gewählte Figur',async({page,browser})=>{
   const origin='http://127.0.0.1:43189'
-  const dir=mkdtempSync(join(tmpdir(),'spieltisch-inventar-'))
+  const dir=caseDir()
   const start=()=>spawn(process.execPath,['server/start.ts'],{
-    env:{...process.env,PORT:'43189',BUILD_DIR:'.test-dist',DATA_DIR:dir},stdio:'ignore'
+    env:testServerEnv(dir,43189),stdio:'ignore'
   })
   let child=start()
   const players:Page[]=[]

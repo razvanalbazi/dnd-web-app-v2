@@ -1,5 +1,5 @@
 import {createHash,randomBytes,randomUUID,scrypt,timingSafeEqual} from 'node:crypto'
-import {readFileSync} from 'node:fs'
+import {existsSync,readFileSync,renameSync,unlinkSync,writeFileSync} from 'node:fs'
 import type {FastifyInstance,FastifyReply} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 
@@ -15,16 +15,30 @@ function derive(secret:string,salt:Uint8Array){
     (error,bytes)=>error?reject(error):resolve(bytes)))
 }
 
-export function migrateDmAuth(db:DatabaseSync){
-  // Authentication metadata is additive and does not change the game-data schema version.
-  db.exec([
-    'BEGIN IMMEDIATE;',
-    'CREATE TABLE IF NOT EXISTS dm_credential (singleton INTEGER PRIMARY KEY CHECK(singleton=1),salt BLOB NOT NULL,verifier BLOB NOT NULL);',
-    'CREATE TABLE IF NOT EXISTS dm_devices (id TEXT PRIMARY KEY,token TEXT NOT NULL UNIQUE REFERENCES sessions(token) ON DELETE CASCADE,',
-    'persistent INTEGER NOT NULL CHECK(persistent IN(0,1)),label TEXT NOT NULL,created INTEGER NOT NULL);',
-    'CREATE TABLE IF NOT EXISTS dm_attempts (scope TEXT PRIMARY KEY,expires INTEGER NOT NULL,uses INTEGER NOT NULL);',
-    'COMMIT;'
-  ].join(' '))
+export const DM_AUTH_SCHEMA_VERSION=31
+export function rotateBootstrap(keyPath:string){
+  const temp=keyPath+'.'+randomUUID()+'.tmp'
+  try{
+    writeFileSync(temp,randomBytes(32).toString('base64url'),{flag:'wx',mode:0o600})
+    renameSync(temp,keyPath)
+  }finally{if(existsSync(temp))unlinkSync(temp)}
+}
+
+export function migrateDmAuth(db:DatabaseSync,keyPath:string){
+  const version=db.prepare('PRAGMA user_version').get()?.user_version
+  if(version===DM_AUTH_SCHEMA_VERSION)return
+  if(version!==29&&version!==30)throw Error('Spielstandschema muss vor der DM-Authentifizierung aktualisiert sein.')
+  transaction(db,()=>{
+    if(db.prepare('PRAGMA user_version').get()?.user_version===DM_AUTH_SCHEMA_VERSION)return
+    db.exec([
+      'CREATE TABLE IF NOT EXISTS dm_credential (singleton INTEGER PRIMARY KEY CHECK(singleton=1),salt BLOB NOT NULL,verifier BLOB NOT NULL);',
+      'CREATE TABLE IF NOT EXISTS dm_devices (id TEXT PRIMARY KEY,token TEXT NOT NULL UNIQUE REFERENCES sessions(token) ON DELETE CASCADE,',
+      'persistent INTEGER NOT NULL CHECK(persistent IN(0,1)),label TEXT NOT NULL,created INTEGER NOT NULL);',
+      'CREATE TABLE IF NOT EXISTS dm_attempts (scope TEXT PRIMARY KEY,expires INTEGER NOT NULL,uses INTEGER NOT NULL);'
+    ].join(' '))
+    if(credential(db))rotateBootstrap(keyPath)
+    db.exec('PRAGMA user_version='+DM_AUTH_SCHEMA_VERSION)
+  })
 }
 
 type Credential={salt:Uint8Array,verifier:Uint8Array}
@@ -149,6 +163,7 @@ export function dmAuth(app:FastifyInstance,db:DatabaseSync,keyPath:string,scope?
         if(!valid(req.headers.cookie))return {status:401}
         if((!current)!==(!prior)||(current&&prior&&!timingSafeEqual(current.verifier,prior.verifier)))return {status:409}
         const device=db.prepare('SELECT persistent,label FROM dm_devices WHERE token=?').get(tokenHash(req.headers.cookie))
+        if(!prior)rotateBootstrap(keyPath)
         db.prepare('INSERT INTO dm_credential(singleton,salt,verifier) VALUES(1,?,?) ON CONFLICT(singleton) DO UPDATE SET salt=excluded.salt,verifier=excluded.verifier').run(salt,verifier)
         db.exec('DELETE FROM sessions; DELETE FROM dm_attempts;')
         return {cookie:createSession(device?.persistent===1,typeof device?.label==='string'?device.label:'Browser')}
