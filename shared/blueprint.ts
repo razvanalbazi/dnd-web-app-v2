@@ -1,5 +1,5 @@
 import {readClassReferences,type ClassReference,type SpecializationReference} from './blueprint-class.ts'
-import {readItemCardProfile,sourceItemId,type ItemCardProfile} from './blueprint-item.ts'
+import {readItemCardProfile,itemOperationAllowed,sourceItemId,type ItemCardProfile} from './blueprint-item.ts'
 
 export const catalog = {
   iron: {name:'Eisenerz', description:'Ein Stück eisenhaltiges Gestein für den Schmelzofen.'},
@@ -123,7 +123,11 @@ function profileItems(data:Record<string,unknown>,requireItems:boolean){
   const items=data.items.map(readItemCardProfile).sort((a,b)=>byId(a.id,b.id))
   const ids=new Set(items.map(item=>item.id))
   if(ids.size!==items.length)invalid()
-  return {items,recipes:profileRecipes(data.recipes,ids,sourceItemId)}
+  const recipes=profileRecipes(data.recipes,ids,sourceItemId)
+  const bySource=new Map(items.map(item=>[item.id,item]))
+  if(recipes.some(recipe=>!itemOperationAllowed(bySource.get(recipe.input),'craft-input')||
+    !itemOperationAllowed(bySource.get(recipe.output),'craft-output')))invalid()
+  return {items,recipes}
 }
 function validatedV3(data:unknown):BlueprintV3{
   if(!exact(data,['version','items','recipes'])||data.version!==3)invalid()

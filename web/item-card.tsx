@@ -32,7 +32,10 @@ function ImportedCard({card}:{card:ItemCardProfile|OwnedItemProfile}){
       {source&&<>
         {source.prices.offerGold!==null&&<div><dt>Erfasstes Händlerangebot</dt><dd>{source.prices.offerGold} Gold</dd></div>}
         <div><dt>Preisstatus</dt><dd>{source.prices.status}</dd></div>
-        <div><dt>Aufwertung laut Vorlage</dt><dd>{source.prices.upgradeAllowed?'Möglich':'Nicht vorgesehen'}</dd></div>
+        {source.prices.tradeMode==='unknown'&&<div><dt>Handel</dt><dd>Ungeklärt · gesperrt</dd></div>}
+        {source.prices.tradeMode==='not-tradable'&&<div><dt>Handel</dt><dd>Nicht handelbar</dd></div>}
+        <div><dt>Aufwertung laut Vorlage</dt><dd>{source.prices.upgradeAllowed===null?'Keine Angabe':
+          source.prices.upgradeAllowed==='not-applicable'?'Nicht anwendbar':source.prices.upgradeAllowed?'Möglich':'Nicht vorgesehen'}</dd></div>
         <div><dt>Quell-ID</dt><dd>{source.id}</dd></div>
         <div><dt>Katalog</dt><dd>{source.source.catalogue}</dd></div>
         {source.source.legacyId&&<div><dt>Frühere ID</dt><dd>{source.source.legacyId}</dd></div>}

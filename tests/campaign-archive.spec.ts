@@ -865,3 +865,57 @@ test('Ein Klassenstapel ergänzt acht Klassen und 16 Pfade ohne Kampagnenwechsel
   expect(await profiles()).toEqual(loaded)
   expect(await profiles(otherBase)).toEqual([])
 })
+
+test('Belohnungen ohne freigegebene Handelswerte bleiben vergebbar und handelsgesperrt',async({page})=>{
+  const first=card(1),second=card(2),zero=card(3)
+  const {upgradeAllowed:_,...firstPrices}=first.prices
+  const restricted=[
+    {...first,prices:{...firstPrices,baseGold:null,status:'Preis ungeklärt'}},
+    {...second,prices:{...second.prices,baseGold:null,tradeMode:'not-tradable',upgradeAllowed:'not-applicable',status:'Nicht handelbar'}},
+    {...zero,prices:{...zero.prices,baseGold:0,saleGoldAtRank0:0,printedBuyGold:0,tradeMode:'tradable',upgradeAllowed:true}}
+  ]
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin}
+  const name='Synthetische Belohnungen'
+  const {id}=await (await page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})).json()
+  const base=origin+'/api/dm/campaigns/'+id,archive=zip(members({version:3,items:restricted,recipes:[]}))
+  const preview=await page.request.post(base+'/item-archives/preview',{headers:{...headers,'content-type':'application/zip'},data:archive})
+  expect(preview.status()).toBe(200)
+  const {ticket}=await preview.json()
+  expect((await page.request.post(base+'/item-archives/import',{
+    headers:{...headers,'content-type':'application/zip','x-archive-ticket':ticket},data:archive
+  })).status()).toBe(200)
+  const result=await (await page.request.get(base+'/items')).json()
+  const imported=new Map<string,string>(result.items.map((row:{id:string,card:{id:string}})=>[row.card.id,row.id]))
+  expect(result.items.find((row:{id:string})=>row.id===imported.get(first.id)).card.prices)
+    .toMatchObject({upgradeAllowed:null,tradeMode:'unknown'})
+  const post=(path:string,data:object)=>page.request.post(base+path,{headers,data})
+  for(const key of [first.id,second.id]){
+    const itemId=imported.get(key)
+    for(const action of ['offer','buyback']){
+      expect((await post('/shop',{action,itemId,requestId:randomUUID(),price:9,stock:1})).status()).toBe(422)
+    }
+    for(const [inputItemId,outputItemId] of [[itemId,imported.get(zero.id)],[imported.get(zero.id),itemId]]){
+      expect((await post('/shop',{action:'recipe',inputItemId,outputItemId,inputQuantity:1,fee:0,requestId:randomUUID()})).status()).toBe(422)
+    }
+  }
+  expect(await (await page.request.get(base+'/shop')).json()).toEqual({offers:[],recipes:[],buybacks:[]})
+  expect((await post('/characters',{name:'Testfigur für Belohnungen',hp:8})).status()).toBe(204)
+  const table=await (await page.request.get(base)).json()
+  const granted=await post('/grants',{characterId:table.characters[0].id,itemId:imported.get(first.id),quantity:1,requestId:randomUUID()})
+  expect(granted.status()).toBe(204)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  const picker=page.getByLabel('Gegenstand vergeben')
+  const grantForm=picker.locator('xpath=ancestor::form[1]')
+  await picker.selectOption({label:first.name})
+  await grantForm.getByLabel('Details zu '+first.name).click()
+  await expect(page.getByText('Keine Angabe',{exact:true})).toBeVisible()
+  await expect(page.getByText('Ungeklärt · gesperrt',{exact:true})).toBeVisible()
+  await picker.selectOption({label:zero.name})
+  await grantForm.getByLabel('Details zu '+zero.name).click()
+  await expect(page.getByText('0 Gold',{exact:true}).first()).toBeVisible()
+})
