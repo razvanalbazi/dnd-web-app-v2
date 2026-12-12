@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {DM_AUTH_SCHEMA_VERSION} from './dm-auth.ts'
-import {sendImage} from './portraits.ts'
+import {sendImage} from './image-response.ts'
 import type {PortraitPng} from './png.ts'
 
 export const ITEM_ARTWORK_SCHEMA_VERSION=32

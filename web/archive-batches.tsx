@@ -5,6 +5,7 @@ type Preview={added:number,unchanged:number,conflicts:string[],ticket?:string,re
 const modes={
   items:{title:'Gegenstandsstapel',input:'Gegenstandspaket ZIP',check:'Stapel prüfen',apply:'Stapel übernehmen',unit:'Vorlagen',conflict:'Abweichende Quell-IDs',endpoint:'item-archives',limit:MAX_CAMPAIGN_ARCHIVE_BYTES},
   artwork:{title:'Gegenstandsbilder',input:'Bildpaket ZIP',check:'Bilder prüfen',apply:'Bilder übernehmen',unit:'Bilder',conflict:'Fehlende oder abweichende Gegenstands-IDs',endpoint:'item-artwork-archives',limit:MAX_MEDIA_ARCHIVE_BYTES},
+  portraits:{title:'Porträtstapel',input:'Porträtstapel ZIP',check:'Porträtstapel prüfen',apply:'Porträtstapel übernehmen',unit:'Porträts',conflict:'Abweichende Medienverweise',endpoint:'portrait-library-archives',limit:MAX_MEDIA_ARCHIVE_BYTES},
   classes:{title:'Klassenstapel',input:'Klassenpaket ZIP',check:'Klassenstapel prüfen',apply:'Klassenstapel übernehmen',unit:'Klassen und Pfade',conflict:'Abweichende Quell-IDs',endpoint:'class-archives',limit:MAX_CAMPAIGN_ARCHIVE_BYTES}
 }
 export function ArchiveBatch({base,onImported,mode}:{base:string,onImported:()=>void,mode:keyof typeof modes}){

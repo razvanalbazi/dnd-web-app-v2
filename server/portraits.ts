@@ -1,10 +1,13 @@
+import {PLAYER_ARTWORK_SCHEMA_VERSION} from './item-artwork.ts'
+import {sendImage} from './image-response.ts'
 import {DM_AUTH_SCHEMA_VERSION} from './dm-auth.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
-import type {FastifyInstance,FastifyReply} from 'fastify'
+import type {FastifyInstance} from 'fastify'
 import type {PortraitPng} from './png.ts'
 
-export type ImportedPortrait=PortraitPng&{sourceId:string,classId:string,sourceHash:string}
+export const PORTRAIT_LIBRARY_SCHEMA_VERSION=35
+export type ImportedPortrait=PortraitPng&{sourceId:string,classId:string,sourceHash:string,mime?:'image/png'|'image/webp'|'image/jpeg'}
 
 export function migratePortraits(db:DatabaseSync){
   const current=()=>db.prepare('PRAGMA user_version').get()?.user_version
@@ -32,18 +35,46 @@ export function portraitClass(db:DatabaseSync,campaign:string,classId:string){
 }
 
 export function storePortrait(db:DatabaseSync,campaign:string,image:ImportedPortrait){
+  const mime=image.mime??'image/png'
   const created=db.prepare([
-    'INSERT INTO campaign_media(campaign,id,source_id,class_source,source_hash,kind,width,height,body)',
-    "VALUES(?,?,?,?,?,'portrait',?,?,?) ON CONFLICT(campaign,source_id) DO NOTHING RETURNING id"
-  ].join(' ')).get(campaign,randomUUID(),image.sourceId,image.classId,image.sourceHash,image.width,image.height,image.body)
-  return created??db.prepare("SELECT id FROM campaign_media WHERE campaign=? AND source_id=? AND class_source=? AND source_hash=? AND kind='portrait'")
-    .get(campaign,image.sourceId,image.classId,image.sourceHash)
+    'INSERT INTO campaign_media(campaign,id,source_id,class_source,source_hash,kind,width,height,body,mime)',
+    "VALUES(?,?,?,?,?,'portrait',?,?,?,?) ON CONFLICT(campaign,source_id) DO NOTHING RETURNING id"
+  ].join(' ')).get(campaign,randomUUID(),image.sourceId,image.classId,image.sourceHash,image.width,image.height,image.body,mime)
+  return created??db.prepare("SELECT id FROM campaign_media WHERE campaign=? AND source_id=? AND class_source=? AND source_hash=? AND mime=? AND kind='portrait'")
+    .get(campaign,image.sourceId,image.classId,image.sourceHash,mime)
 }
 
-export function sendImage(res:FastifyReply,row?:{body?:unknown,mime?:unknown}){
-  if(!(row?.body instanceof Uint8Array))return res.code(404).send()
-  return res.type(row.mime==='image/webp'?'image/webp':'image/png').header('X-Content-Type-Options','nosniff').header('Cross-Origin-Resource-Policy','same-origin')
-    .send(Buffer.from(row.body))
+export function migratePortraitLibrary(db:DatabaseSync){
+  if(db.prepare('PRAGMA user_version').get()?.user_version!==PLAYER_ARTWORK_SCHEMA_VERSION)return
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    if(db.prepare('PRAGMA user_version').get()?.user_version===PLAYER_ARTWORK_SCHEMA_VERSION)db.exec(`
+      ALTER TABLE campaign_media ADD COLUMN mime TEXT NOT NULL DEFAULT 'image/png' CHECK(mime IN ('image/png','image/webp','image/jpeg'));
+      PRAGMA user_version=${PORTRAIT_LIBRARY_SCHEMA_VERSION};`)
+    db.exec('COMMIT')
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
+
+export function portraitBatch(db:DatabaseSync,campaign:string,images:ImportedPortrait[],confirm:boolean){
+  if(confirm)db.exec('BEGIN IMMEDIATE')
+  try{
+    if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return null
+    const exists=db.prepare("SELECT class_source,source_hash,mime FROM campaign_media WHERE campaign=? AND source_id=? AND kind='portrait'")
+    const pending:ImportedPortrait[]=[],conflicts:string[]=[]
+    let unchanged=0
+    for(const image of images){
+      if(!portraitClass(db,campaign,image.classId)){conflicts.push(image.sourceId);continue}
+      const row=exists.get(campaign,image.sourceId)
+      if(!row)pending.push(image)
+      else if(row.class_source===image.classId&&row.source_hash===image.sourceHash&&row.mime===image.mime)unchanged++
+      else conflicts.push(image.sourceId)
+    }
+    if(confirm&&!conflicts.length){
+      for(const image of pending)storePortrait(db,campaign,image)
+      db.exec('COMMIT')
+    }
+    return {added:pending.length,unchanged,conflicts}
+  }finally{if(confirm&&db.isTransaction)db.exec('ROLLBACK')}
 }
 
 export function portraitRoutes(app:FastifyInstance,db:DatabaseSync){
@@ -58,7 +89,7 @@ export function portraitRoutes(app:FastifyInstance,db:DatabaseSync){
     ].join(' ')).all(req.params.campaign)
   }))
   app.get<{Params:Campaign&{id:string}}>(base+'/portraits/:id',(req,res)=>sendImage(res,
-    db.prepare("SELECT body FROM campaign_media WHERE campaign=? AND id=? AND kind='portrait'").get(req.params.campaign,req.params.id)))
+    db.prepare("SELECT body,mime FROM campaign_media WHERE campaign=? AND id=? AND kind='portrait'").get(req.params.campaign,req.params.id)))
   app.post<{Params:Campaign&{character:string},Body:{asset:string|null,expected:string|null}}>(
     base+'/characters/:character/portrait',(req,res)=>{
       const {campaign,character}=req.params,b=req.body
@@ -81,7 +112,7 @@ export function portraitRoutes(app:FastifyInstance,db:DatabaseSync){
   app.get<{Params:{id:string}}>('/api/player/portrait/:id',(req,res)=>{
     const token=req.headers.cookie?.match(/(?:^|;\s*)player=([\w-]+)/)?.[1]??''
     return sendImage(res,db.prepare([
-      'SELECT a.body FROM members m JOIN character_portraits p ON p.campaign=m.campaign AND p.character=m.character',
+      'SELECT a.body,a.mime FROM members m JOIN character_portraits p ON p.campaign=m.campaign AND p.character=m.character',
       'JOIN campaign_media a ON a.id=p.asset AND a.campaign=p.campaign',
       "WHERE m.session=? AND m.expires>? AND a.id=? AND a.kind='portrait'"
     ].join(' ')).get(createHash('sha256').update(token).digest('hex'),Date.now(),req.params.id))

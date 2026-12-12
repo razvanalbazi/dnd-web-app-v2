@@ -25,12 +25,15 @@ export async function artworkWebp(input:Buffer,maxPixels:number,remainingMs:numb
     offset=end+(size%2)
   }
   if(!hasImage||offset!==input.length)return invalid()
+  return decodeNativeImage(input,'webp',maxPixels,remainingMs)
+}
+
+export async function decodeNativeImage(input:Buffer,format:'webp'|'jpeg',maxPixels:number,remainingMs:number){
   const limitInputPixels=Math.min(2_097_152,maxPixels)
-  if(limitInputPixels<1)return invalid()
-  if(remainingMs<=0)return invalid()
+  if(limitInputPixels<1||remainingMs<=0)throw Error('Bildbudget überschritten.')
   const dimensions=await new Promise<{width:number,height:number}>((resolve,reject)=>{
     const processFile=fileURLToPath(new URL('./webp-decoder.ts',import.meta.url))
-    const child=execFile(process.execPath,[processFile,String(limitInputPixels)],{
+    const child=execFile(process.execPath,[processFile,String(limitInputPixels),format],{
       timeout:Math.min(2500,remainingMs),killSignal:'SIGKILL',maxBuffer:4096
     },(error,stdout)=>{
       if(error){reject(error);return}

@@ -1,3 +1,4 @@
+import {portraitJpeg} from './jpeg.ts'
 import {artworkWebp} from './webp.ts'
 import {classBatch,InvalidClassBatch} from './class-batches.ts'
 import {itemArtworkBatch,type ItemArtwork} from './item-artwork.ts'
@@ -8,7 +9,7 @@ import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {portraitPng,maxPortraitBytes} from './png.ts'
 import {sourceItemId} from '../shared/blueprint-item.ts'
-import {portraitClass,storePortrait,type ImportedPortrait} from './portraits.ts'
+import {portraitBatch,portraitClass,storePortrait,type ImportedPortrait} from './portraits.ts'
 import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
 import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES,MAX_ITEM_ARTWORK_FILES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
@@ -27,8 +28,9 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-type ArchiveContents='classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'
+type ArchiveContents='classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'
 const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp)$/
+const portraitFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp|jpeg)$/
 function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
   const budget=filename==='blueprint.json'||filename==='classes.json'?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
   requireValid(zip.length>=22&&zip.length<=budget)
@@ -36,9 +38,9 @@ function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
   const offset=zip.readUInt32LE(end+16),bytes=zip.readUInt32LE(end+12)
   const count=zip.readUInt16LE(end+10)
-  const artwork=filename==='item-artwork'
+  const artwork=filename==='item-artwork'||filename==='portrait-library'
   requireValid(artwork?count>=2&&count<=MAX_ITEM_ARTWORK_FILES+1:count===2,
-    artwork?'Ein Bildpaket braucht 1 bis 32 PNG- oder WebP-Dateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
+    artwork?'Ein Bildpaket braucht 1 bis 32 Bilddateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
   requireValid(zip.readUInt32LE(end+4)===0&&zip.readUInt16LE(end+8)===count&&offset+bytes===end)
   const entries:Entry[]=[]
   const names=new Set<string>()
@@ -51,7 +53,7 @@ function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:
     const mode=(zip.readUInt32LE(cursor+38)>>>16)&0xf000
     requireValid((mode===0||mode===0x8000)&&!(zip.readUInt32LE(cursor+38)&0x10),'Nur reguläre Dateien sind zulässig.')
     const name=zip.toString('latin1',cursor+46,next)
-    const limit=artwork?(name==='manifest.json'?64*1024:artworkFilename.exec(name)?.[0]===name?maxPortraitBytes:0):limits.get(name)??0
+    const limit=artwork?(name==='manifest.json'?64*1024:(filename==='portrait-library'?portraitFilename:artworkFilename).exec(name)?.[0]===name?maxPortraitBytes:0):limits.get(name)??0
     requireValid(limit&&!names.has(name)&&(artwork||name===filename||name==='manifest.json'),'Dateiname, Dateityp oder doppelter ZIP-Eintrag unzulässig.')
     names.add(name)
     const flags=zip.readUInt16LE(cursor+8),method=zip.readUInt16LE(cursor+10)
@@ -137,39 +139,42 @@ function readPortraitArchive(zip:Buffer):ImportedPortrait{
   catch{throw new InvalidArchive('Porträt-PNG nicht lesbar oder nicht unterstützt. Verwende nicht-interlaced 8-Bit-RGB/RGBA bis 5 MiB, höchstens 2048 Pixel pro Achse und insgesamt 2.097.152 Pixel. Als Zusatzdaten sind nur pHYs-Auflösungsangaben erlaubt. sRGB und gAMA werden nicht unterstützt.')}
 }
 
-async function readItemArtwork(zip:Buffer):Promise<ItemArtwork[]>{
-  const files=readZip(zip,'item-artwork')
+async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'){
+  const files=readZip(zip,kind)
+  const targetKey=kind==='item-artwork'?'itemId':'classId'
   let manifest:unknown
   try{manifest=parseUniqueJson(utf8.decode(files.get('manifest.json')!))}
   catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
   files.delete('manifest.json')
-  requireValid(record(manifest,['format','version','entries'])&&manifest.format==='spieltisch-item-artwork'&&manifest.version===1&&
+  requireValid(record(manifest,['format','version','entries'])&&manifest.format==='spieltisch-'+kind&&manifest.version===1&&
     Array.isArray(manifest.entries)&&manifest.entries.length===files.size,'Das Bildmanifest muss alle Bilddateien genau einmal beschreiben.')
   const sourceIds=new Set<string>(),itemIds=new Set<string>(),names=new Set<string>()
-  const entries:{id:string,itemId:string,sha256:string,replaceSha256?:string,data:Buffer,mime:ItemArtwork['mime']}[]=[]
+  const entries:{id:string,target:string,sha256:string,replaceSha256?:string,data:Buffer,mime:NonNullable<ImportedPortrait['mime']>}[]=[]
   for(const entry of manifest.entries as unknown[]){
-    const keys=['id','itemId','file','bytes','sha256']
-    if(entry&&typeof entry==='object'&&Object.hasOwn(entry,'replaceSha256'))keys.push('replaceSha256')
-    requireValid(record(entry,keys)&&sourceItemId(entry.id)&&sourceItemId(entry.itemId)&&
+    const keys=['id',targetKey,'file','bytes','sha256']
+    if(kind==='item-artwork'&&entry&&typeof entry==='object'&&Object.hasOwn(entry,'replaceSha256'))keys.push('replaceSha256')
+    requireValid(record(entry,keys)&&sourceItemId(entry.id)&&sourceItemId(entry[targetKey])&&
       typeof entry.file==='string'&&typeof entry.sha256==='string'&&sha256.test(entry.sha256)&&
-      !sourceIds.has(entry.id)&&!itemIds.has(entry.itemId)&&!names.has(entry.file),'Bildverweise müssen pro Datei und Gegenstand eindeutig sein.')
+      !sourceIds.has(entry.id)&&!(kind==='item-artwork'&&itemIds.has(String(entry[targetKey])))&&!names.has(entry.file),'Bildverweise müssen eindeutig sein.')
     const replaceSha256=entry.replaceSha256
     requireValid(replaceSha256===undefined||(typeof replaceSha256==='string'&&sha256.test(replaceSha256)),'Ungültiger Hash des zu ersetzenden Bildes.')
     const data=files.get(entry.file)
     requireValid(data&&entry.bytes===data.length&&digest(data)===entry.sha256,'Bilddatei, Größe oder SHA-256 stimmt nicht.')
-    sourceIds.add(entry.id);itemIds.add(entry.itemId);names.add(entry.file)
-    const mime=entry.file.endsWith('.webp')?'image/webp':'image/png'
-    entries.push({id:entry.id,itemId:entry.itemId,sha256:entry.sha256,data,mime,...(replaceSha256?{replaceSha256}:{})})
+    sourceIds.add(entry.id);itemIds.add(String(entry[targetKey]));names.add(entry.file)
+    const mime=entry.file.endsWith('.webp')?'image/webp':entry.file.endsWith('.jpeg')?'image/jpeg':'image/png'
+    entries.push({id:entry.id,target:String(entry[targetKey]),sha256:entry.sha256,data,mime,...(replaceSha256?{replaceSha256}:{})})
   }
   let remainingPixels=8_388_608
   const deadline=Date.now()+12_000
-  const images:ItemArtwork[]=[]
+  const images:(Omit<typeof entries[number],'data'>&Pick<ItemArtwork,'width'|'height'|'body'>)[]=[]
   for(const {data,...entry} of entries){
     try{
-      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels,deadline-Date.now()):portraitPng(data,remainingPixels)
+      const remainingMs=deadline-Date.now()
+      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels,remainingMs):
+        entry.mime==='image/jpeg'?await portraitJpeg(data,remainingPixels,remainingMs):portraitPng(data,remainingPixels)
       remainingPixels-=image.width*image.height
       images.push({...entry,...image})
-    }catch{throw new InvalidArchive('Nicht unterstütztes PNG/WebP oder Zeit-/Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
+    }catch{throw new InvalidArchive('Nicht unterstütztes Bild oder Zeit-/Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
   }
   return images
 }
@@ -260,28 +265,32 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
       })
     }
     let artworkBusy=false
-    for(const confirm of [false,true]){
-      const path='/api/dm/campaigns/:campaign/item-artwork-archives/'+(confirm?'import':'preview')
+    for(const kind of ['item-artwork','portrait-library'] as const)for(const confirm of [false,true]){
+      const path='/api/dm/campaigns/:campaign/'+kind+'-archives/'+(confirm?'import':'preview')
       scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},async (req,res)=>{
         if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
           return res.code(415).send({error:'ZIP als application/zip senden.'})
         }
         const {campaign}=req.params
-        const scope=campaign+':item-artwork:'+digest(req.body),session=sessionId(req.headers.cookie)
+        const scope=campaign+':'+kind+':'+digest(req.body),session=sessionId(req.headers.cookie)
         if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
           return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
         }
         if(artworkBusy)return res.code(429).send({error:'Ein Bildpaket wird verarbeitet. Bitte erneut versuchen.'})
         artworkBusy=true
         try{
-          const pictures=await readItemArtwork(req.body)
+          const pictures=await readMediaBatch(req.body,kind)
           if(!validSession(req.headers.cookie))return res.code(401).send()
           if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
             return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
           }
-          const result=itemArtworkBatch(db,campaign,pictures,confirm)
+          const result=kind==='item-artwork'?itemArtworkBatch(db,campaign,pictures.map(({target,mime,...picture})=>{
+            requireValid(mime!=='image/jpeg')
+            return {...picture,itemId:target,mime}
+          }),confirm):portraitBatch(db,campaign,pictures.map(({target,id,sha256,...picture})=>
+            ({...picture,classId:target,sourceId:id,sourceHash:sha256})),confirm)
           if(!result)return res.code(404).send({error:'Kampagne nicht gefunden.'})
-          if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Fehlende oder abweichende Gegenstandsverweise. Es wurde kein Bild übernommen.'})
+          if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Fehlende oder abweichende Medienverweise. Es wurde kein Bild übernommen.'})
           return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
           if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})

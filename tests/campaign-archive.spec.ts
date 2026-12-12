@@ -1003,3 +1003,67 @@ test('Spielerkacheln zeigen ausschließlich ausdrücklich freigegebene Bilder ei
     expect(nonOwner.hero.id).not.toBe(owner.hero.id)
   }finally{await Promise.all([first.close(),other.close(),beamer.close()])}
 })
+
+test('Ein nativer Porträtstapel ergänzt Klassen und bleibt bis zur eigenen Figurenbindung privat',async({page,browser})=>{
+  const sample=await sharp({create:{width:4,height:3,channels:3,background:'#345678'}}).jpeg({progressive:false}).toBuffer()
+  const webp=await sharp({create:{width:3,height:4,channels:3,background:'#785634'}}).webp().toBuffer()
+  const klass={id:'Muster-Klasse',name:'Synthetische Klasse für Porträts',origin:'Test',startingLevel:1,
+    attribute:{name:'Weisheit',primary:1,secondary:1},starting:{context:'Startwerte',values:[{key:'LP',value:8}]},
+    loadout:{gold:0,page:1,equipment:[],inventory:[]},abilities:[],progression:[],
+    source:{document:'Testquelle',pages:[{page:1,text:'Synthetische Regel'}]}}
+  const blueprint={version:4,items:[],recipes:[],classes:[klass],specializations:[
+    {id:'Muster-Pfad',classId:klass.id,name:'Testpfad',availableAtLevel:1,sourcePages:[1],execution:'Manuell',rules:[]}]}
+  const imageZip=(jpeg=sample,classId=klass.id)=>{
+    const files=[{name:'images/erste.jpeg',bytes:jpeg},{name:'images/zweite.webp',bytes:webp}]
+    const entries=files.map((file,index)=>({id:'Portraetstapel-'+index,classId,file:file.name,bytes:file.bytes.length,
+      sha256:createHash('sha256').update(file.bytes).digest('hex')}))
+    const manifest={format:'spieltisch-portrait-library',version:1,entries}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},...files])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Synthetischer Porträtstapel',template=zip(members(blueprint))
+  const preview=await (await page.request.post(origin+'/api/dm/campaign-archives/preview',{headers:zipHeaders,data:template})).json()
+  const {id}=await (await page.request.post(origin+'/api/dm/campaign-archives/import',{
+    headers:{...zipHeaders,'x-archive-ticket':preview.ticket,'x-campaign-name':encodeURIComponent(name)},data:template
+  })).json()
+  const base=origin+'/api/dm/campaigns/'+id,endpoint=base+'/portrait-library-archives'
+  const post=(path:string,data:object)=>page.request.post(base+path,{headers,data})
+  const get=async(path='')=>(await (await page.request.get(base+path)).json())
+  const portraitArchive=imageZip()
+  const mismatched=await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:imageZip(webp)})
+  expect(mismatched.status()).toBe(400)
+  const missing=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:imageZip(sample,'fehlend')})).json()
+  expect(missing.conflicts).toHaveLength(2)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  const panel=page.getByRole('region',{name:'Porträtstapel'})
+  await panel.getByLabel('Porträtstapel ZIP').setInputFiles({name:'portraets.zip',mimeType:'application/zip',buffer:portraitArchive})
+  await panel.getByRole('button',{name:'Porträtstapel prüfen'}).click()
+  await expect(panel.getByText('2 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect(await get('/portraits')).toEqual({portraits:[]})
+  await panel.getByRole('button',{name:'Porträtstapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('2 Porträts übernommen · 0 unverändert.')
+  const {portraits:[asset]}=await get('/portraits')
+  const retrieved=await page.request.get(base+'/portraits/'+asset.id)
+  expect(retrieved.headers()['content-type']).toBe('image/jpeg')
+  expect(await retrieved.body()).toEqual(sample)
+  const player=await browser.newPage()
+  const playerUrl=origin+'/api/player/portrait/'+asset.id
+  try{
+    const heroName='Synthetische Testfigur Porträtstapel'
+    expect((await post('/characters',{name:heroName,hp:8})).status()).toBe(204)
+    const {code}=await (await post('/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers,data:{code,name:'Porträtgast'}})).status()).toBe(204)
+    const table=await get()
+    expect((await post('/members/'+table.members[0].id,{character:table.characters[0].id})).status()).toBe(204)
+    expect((await player.request.get(playerUrl)).status()).toBe(404)
+    expect((await post('/characters/'+table.characters[0].id+'/portrait',{asset:asset.id,expected:null})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect.poll(()=>player.getByRole('img',{name:'Porträt deiner Figur'}).evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(4)
+    expect((await player.request.get(playerUrl)).headers()['content-type']).toBe('image/jpeg')
+  }finally{await player.close()}
+})

@@ -1,3 +1,4 @@
+import {ArchiveBatch} from './archive-batches.tsx'
 import {useEffect,useState,type FormEvent} from 'react'
 import {MAX_MEDIA_ARCHIVE_BYTES} from '../shared/campaign-archive.ts'
 
@@ -70,6 +71,7 @@ export function PortraitStudio({base,figures,refresh}:{base:string,figures:Figur
   }
   return <section aria-label="Porträts" className="inventory-panel">
     <h4>Porträts</h4>
+    <ArchiveBatch base={base} mode="portraits" onImported={()=>load().catch(()=>setMessage('Porträts konnten nicht geladen werden.'))}/>
     <form className="dm-editor" onSubmit={event=>{event.preventDefault();void upload(false)}}>
       <label>Porträtpaket ZIP<input type="file" accept=".zip,application/zip" disabled={busy} onChange={event=>{
         const candidate=event.currentTarget.files?.[0]??null

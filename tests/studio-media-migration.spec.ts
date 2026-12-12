@@ -27,6 +27,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     try{
       db.prepare('INSERT INTO blueprint_class_sources(campaign,source_id,content) VALUES (?,?,?)')
         .run(id,'Klasse-Migration',JSON.stringify({name:'Synthetische Klasse'}))
+      db.exec('ALTER TABLE campaign_media DROP COLUMN mime')
       db.prepare("INSERT INTO campaign_media VALUES(?,?,?,?,?,'portrait',1,1,?)")
         .run(id,'synthetisches-asset','Quelle-Migration','Klasse-Migration','synthetischer-hash',Buffer.from([1,2,3]))
       db.exec('DROP TABLE item_artwork_releases; DROP TABLE item_artwork; DROP TABLE dm_devices; DROP TABLE dm_credential; DROP TABLE dm_attempts; PRAGMA user_version=30;')
@@ -40,7 +41,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     // Synthetic Auth-only schema 31 from the independent Login branch.
     db=new DatabaseSync(databasePath)
     try{
-      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(34)
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(35)
       db.exec('DROP TABLE IF EXISTS item_artwork_releases; DROP TABLE IF EXISTS item_artwork; DROP TABLE character_portraits; DROP TABLE campaign_media; PRAGMA user_version=31;')
     }finally{db.close()}
     child=await startTestServer(dir,port,undefined,scope)
@@ -49,7 +50,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     expect((await request.post('/api/login',{headers,data:{key:'024681'}})).status()).toBe(204)
     const verify=new DatabaseSync(databasePath,{readOnly:true})
     try{
-      expect(verify.prepare('PRAGMA user_version').get()?.user_version).toBe(34)
+      expect(verify.prepare('PRAGMA user_version').get()?.user_version).toBe(35)
       expect(verify.prepare('SELECT count(*) AS total FROM blueprint_class_sources').get()?.total).toBe(1)
       expect(verify.prepare('SELECT count(*) AS total FROM dm_credential').get()?.total).toBe(1)
     }finally{verify.close()}
