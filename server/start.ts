@@ -1,4 +1,5 @@
 import {migratePortraits,portraitRoutes} from './portraits.ts'
+import {DM_AUTH_SCHEMA_VERSION,dmAuth,migrateDmAuth} from './dm-auth.ts'
 import {campaignArchives} from './campaign-archive.ts'
 import {ferryDemo} from './ferry-demo.ts'
 import {campaignBook} from './campaign-book.ts'
@@ -24,8 +25,9 @@ import assets from '@fastify/static'
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { resolve, join } from 'node:path'
-import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 
+process.umask(0o077)
 const port = Number(process.env.PORT ?? 43171)
 const host = process.env.TABLE_HOST ?? '127.0.0.1'
 const keyFile=process.env.TABLE_TLS_KEY,certFile=process.env.TABLE_TLS_CERT
@@ -37,44 +39,35 @@ if(host!=='127.0.0.1'&&(!https||!privateAddress))throw Error('LAN benötigt eine
 const scheme=https?'https://':'http://'
 const authority = host + ':' + port
 const dir = resolve(process.env.DATA_DIR ?? '.data')
-mkdirSync(dir, { recursive: true, mode: 0o700 })
-const keyPath = join(dir, 'dm-key')
-if (!existsSync(keyPath)) writeFileSync(keyPath, randomBytes(32).toString('base64url'), { flag: 'wx', mode: 0o600 })
-const digest = (value: string) => createHash('sha256').update(value).digest()
-const key = digest(readFileSync(keyPath, 'utf8'))
-const db = new DatabaseSync(join(dir, 'spieltisch.sqlite'))
-const version = db.prepare('PRAGMA user_version').get()?.user_version
-if (version === 0) db.exec('BEGIN; CREATE TABLE sessions (token TEXT PRIMARY KEY, expires INTEGER NOT NULL); PRAGMA user_version=1; COMMIT;')
-else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10 && version !== 11 && version !== 12 && version !== 13 && version !== 14 && version !== 15 && version !== 16 && version !== 17 && version !== 18 && version !== 19 && version !== 20 && version !== 21 && version !== 22 && version !== 23 && version !== 24 && version !== 25 && version !== 26 && version !== 27 && version !== 28 && version !== 29 && version !== 30) throw new Error('Unbekannte Datenbankversion')
+const dbPath=join(dir,'spieltisch.sqlite'),keyPath=join(dir,'dm-key')
+let version=0
+if(existsSync(dbPath)){
+  const existing=new DatabaseSync(dbPath,{readOnly:true})
+  try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
+  finally{existing.close()}
+}
+if(!Number.isInteger(version)||version<0||(version>30&&version!==DM_AUTH_SCHEMA_VERSION)){
+  throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
+}
+mkdirSync(dir,{recursive:true,mode:0o700})
+if(!existsSync(keyPath))writeFileSync(keyPath,randomBytes(32).toString('base64url'),{flag:'wx',mode:0o600})
+const db=new DatabaseSync(dbPath)
+if(version===0)db.exec('BEGIN; CREATE TABLE sessions (token TEXT PRIMARY KEY, expires INTEGER NOT NULL); PRAGMA user_version=1; COMMIT;')
 const app = Fastify({ bodyLimit: 4096, ...(https?{https}:{}) })
 app.addHook('onRequest', async (req, reply) => {
   if (req.headers.host !== authority) return reply.code(403).send()
   if (req.method === 'POST' && req.headers.origin !== scheme + authority) return reply.code(403).send()
   reply.header('Cache-Control','no-store')
   if (/^\/api\/dm(?:\/|$)/.test(req.routeOptions.url ?? '')) {
-  if (!db.prepare('SELECT 1 FROM sessions WHERE token=? AND expires>?').get(tokenHash(req.headers.cookie), Date.now())) return reply.code(401).send()
+  if (!auth.valid(req.headers.cookie)) return reply.code(401).send()
   }
 })
-const tokenHash = (cookie = '') => digest(cookie.match(/(?:^|;\s*)dm=([\w-]+)/)?.[1] ?? '').toString('hex')
 app.addHook('onSend',async (_req,reply,payload)=>{
   const cookie=reply.getHeader('set-cookie')
   if(https && typeof cookie==='string'){reply.removeHeader('set-cookie');reply.header('Set-Cookie',cookie+'; Secure')}
   return payload
 })
-app.post<{Body: {key?: string}}>('/api/login', async (req, reply) => {
-  if (typeof req.body?.key !== 'string' || !timingSafeEqual(key, digest(req.body.key))) return reply.code(401).send()
-  const token = randomBytes(32).toString('base64url')
-  db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now())
-  db.prepare('INSERT INTO sessions VALUES (?,?)').run(digest(token).toString('hex'), Date.now()+8*3600000)
-  return reply.header('Set-Cookie','dm='+token+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800').code(204).send()
-})
-app.post('/api/logout', async (req, reply) => {
-  db.prepare('DELETE FROM sessions WHERE token=?').run(tokenHash(req.headers.cookie))
-  return reply.header('Set-Cookie','dm=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0').code(204).send()
-})
-app.get('/api/dm', async (req, reply) => {
-  return { area: 'Content Studio' }
-})
+const auth=dmAuth(app,db,keyPath,process.env.TABLE_DM_COOKIE_SCOPE)
 campaigns(app, db)
 projection(app, db)
 battles(app, db)
@@ -97,7 +90,7 @@ if(db.prepare('PRAGMA user_version').get()?.user_version===11)db.exec(`BEGIN IMM
 handouts(app,db)
 shop(app,db)
 blueprints(app,db)
-campaignArchives(app,db,tokenHash)
+campaignArchives(app,db,auth.tokenHash)
 classProfiles(app,db)
 migrateEquipment(db)
 npcs(app,db)
@@ -112,6 +105,7 @@ migrateArchiveReceipts(db)
 migrateItemCards(db)
 migrateClassReferences(db)
 migratePortraits(db)
+migrateDmAuth(db,keyPath)
 portraitRoutes(app,db)
 await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))

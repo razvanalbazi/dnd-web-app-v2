@@ -1,3 +1,4 @@
+import {DM_AUTH_SCHEMA_VERSION} from './dm-auth.ts'
 import {DatabaseSync,backup} from 'node:sqlite'
 import {mkdirSync,chmodSync,existsSync,openSync,closeSync,linkSync,unlinkSync} from 'node:fs'
 import {resolve,join} from 'node:path'
@@ -11,7 +12,7 @@ if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert be
 const original=new DatabaseSync(input,{readOnly:true})
 function verify(db:DatabaseSync){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  if(version>=6)db.prepare('SELECT character,contents FROM character_details LIMIT 0').all()
  if(version>=7){
@@ -59,9 +60,15 @@ function verify(db:DatabaseSync){
   db.prepare('SELECT campaign,request,payload,quest FROM quest_requests LIMIT 0').all()
  }
  if(version>=21)db.prepare('SELECT seq,id,campaign,request,title,body,created_at FROM chronicle_entries LIMIT 0').all()
- if(version>=30){
+ const mediaTables=version>=30?Number(db.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type='table' AND name IN ('campaign_media','character_portraits')").get()?.count):0
+ if(version===30||mediaTables!==0){
   db.prepare('SELECT campaign,id,source_id,class_source,source_hash,kind,width,height,body FROM campaign_media LIMIT 0').all()
   db.prepare('SELECT campaign,character,asset FROM character_portraits LIMIT 0').all()
+ }
+ if(version===DM_AUTH_SCHEMA_VERSION){
+  db.prepare('SELECT singleton,salt,verifier FROM dm_credential LIMIT 0').all()
+  db.prepare('SELECT id,token,persistent,label,created FROM dm_devices LIMIT 0').all()
+  db.prepare('SELECT scope,expires,uses FROM dm_attempts LIMIT 0').all()
  }
  if(version>=29){
   db.prepare('SELECT campaign,source_id,content FROM blueprint_class_sources LIMIT 0').all()
@@ -88,7 +95,15 @@ try{
  try{
   await backup(original,temp)
   const copy=new DatabaseSync(temp)
-  try{verify(copy);if(mode==='restore')copy.exec("BEGIN; DELETE FROM sessions; DELETE FROM members WHERE session IS NULL AND name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT;")}finally{copy.close()}
+  try{
+   verify(copy)
+   copy.exec('PRAGMA secure_delete=ON; BEGIN IMMEDIATE;')
+   for(const table of ['dm_devices','dm_credential','dm_attempts']){
+    if(copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))copy.exec('DELETE FROM '+table)
+   }
+   copy.exec("DELETE FROM sessions; DELETE FROM members WHERE name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT; VACUUM;")
+   verify(copy)
+  }finally{copy.close()}
   chmodSync(temp,0o600);linkSync(temp,output)
  }finally{unlinkSync(temp)}
  console.log(mode==='backup'?'Sicherung erstellt.':'Wiederherstellung abgeschlossen.')

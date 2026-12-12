@@ -1,3 +1,4 @@
+import {DM_AUTH_SCHEMA_VERSION} from './dm-auth.ts'
 import {createHash,randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
 import type {FastifyInstance,FastifyReply} from 'fastify'
@@ -6,18 +7,22 @@ import type {PortraitPng} from './png.ts'
 export type ImportedPortrait=PortraitPng&{sourceId:string,classId:string,sourceHash:string}
 
 export function migratePortraits(db:DatabaseSync){
-  if(db.prepare('PRAGMA user_version').get()?.user_version!==29)return
+  const current=()=>db.prepare('PRAGMA user_version').get()?.user_version
+  if(current()!==29&&current()!==DM_AUTH_SCHEMA_VERSION)return
   db.exec('BEGIN IMMEDIATE')
   try{
-    if(db.prepare('PRAGMA user_version').get()?.user_version===29)db.exec([
+    const version=current()
+    const tables=Number(db.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type='table' AND name IN ('campaign_media','character_portraits')").get()?.count)
+    if(tables===1)throw Error('Das Porträtschema ist unvollständig.')
+    if((version===29||version===DM_AUTH_SCHEMA_VERSION)&&tables===0)db.exec([
       'CREATE TABLE campaign_media(campaign TEXT NOT NULL,id TEXT NOT NULL,source_id TEXT NOT NULL,class_source TEXT NOT NULL,',
       "source_hash TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind='portrait'),width INTEGER NOT NULL,height INTEGER NOT NULL,body BLOB NOT NULL,",
       'PRIMARY KEY(campaign,id),UNIQUE(campaign,source_id),',
       'FOREIGN KEY(campaign,class_source) REFERENCES blueprint_class_sources(campaign,source_id));',
       'CREATE TABLE character_portraits(campaign TEXT NOT NULL,character TEXT NOT NULL,asset TEXT,PRIMARY KEY(campaign,character),',
       'FOREIGN KEY(campaign,character) REFERENCES characters(campaign,id),FOREIGN KEY(campaign,asset) REFERENCES campaign_media(campaign,id));',
-      'PRAGMA user_version=30;'
     ].join(' '))
+    if(version===29)db.exec('PRAGMA user_version=30')
     db.exec('COMMIT')
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }

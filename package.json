@@ -10,7 +10,11 @@
     "start": "vite build && node server/start.ts",
     "build": "vite build",
     "typecheck": "tsc",
-    "test": "playwright test",
+    "test": "node tests/run.ts",
+    "studio": "node server/studio.ts start",
+    "studio:lan": "node server/studio.ts lan",
+    "studio:prepare": "node server/studio.ts prepare",
+    "studio:recover": "node server/dm-recovery.ts",
     "backup": "node server/backup.ts backup",
     "restore": "node server/backup.ts restore"
   },
