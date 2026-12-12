@@ -76,7 +76,11 @@ export function itemArtworkBatch(db:DatabaseSync,campaign:string,images:ItemArtw
       const update=db.prepare('INSERT INTO item_artwork(campaign,item,source_id,source_hash,width,height,body,mime) VALUES(?,?,?,?,?,?,?,?)')
       for(const {item,image} of writes)update.run(campaign,item,image.id,image.sha256,image.width,image.height,image.body,image.mime)
       const replace=db.prepare('UPDATE item_artwork SET source_hash=?,width=?,height=?,body=?,mime=? WHERE campaign=? AND item=?')
-      for(const {item,image} of replacements)replace.run(image.sha256,image.width,image.height,image.body,image.mime,campaign,item)
+      const withdraw=db.prepare('DELETE FROM item_artwork_releases WHERE campaign=? AND item=?')
+      for(const {item,image} of replacements){
+        withdraw.run(campaign,item)
+        replace.run(image.sha256,image.width,image.height,image.body,image.mime,campaign,item)
+      }
       db.exec('COMMIT')
     }
     return result
