@@ -30,7 +30,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
       db.exec('ALTER TABLE campaign_media DROP COLUMN mime')
       db.prepare("INSERT INTO campaign_media VALUES(?,?,?,?,?,'portrait',1,1,?)")
         .run(id,'synthetisches-asset','Quelle-Migration','Klasse-Migration','synthetischer-hash',Buffer.from([1,2,3]))
-      db.exec('DROP TABLE enemy_import_sources; DROP TABLE npc_import_sources; DROP TABLE item_artwork_releases; DROP TABLE item_artwork; DROP TABLE dm_devices; DROP TABLE dm_credential; DROP TABLE dm_attempts; PRAGMA user_version=30;')
+      db.exec('DROP TABLE enemy_import_sources; DROP TABLE npc_import_sources; DROP INDEX npcs_campaign_id; DROP TABLE item_artwork_releases; DROP TABLE item_artwork; DROP TABLE dm_devices; DROP TABLE dm_credential; DROP TABLE dm_attempts; PRAGMA user_version=30;')
     }finally{db.close()}
     child=await startTestServer(dir,port,undefined,scope)
     expect(await (await request.get('/api/dm/campaigns/'+id+'/portraits')).json()).toEqual({
@@ -42,7 +42,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     db=new DatabaseSync(databasePath)
     try{
       expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(37)
-      db.exec('DROP TABLE IF EXISTS enemy_import_sources; DROP TABLE IF EXISTS npc_import_sources; DROP TABLE IF EXISTS item_artwork_releases; DROP TABLE IF EXISTS item_artwork; DROP TABLE character_portraits; DROP TABLE campaign_media; PRAGMA user_version=31;')
+      db.exec('DROP TABLE IF EXISTS enemy_import_sources; DROP TABLE IF EXISTS npc_import_sources; DROP INDEX IF EXISTS npcs_campaign_id; DROP TABLE IF EXISTS item_artwork_releases; DROP TABLE IF EXISTS item_artwork; DROP TABLE character_portraits; DROP TABLE campaign_media; PRAGMA user_version=31;')
     }finally{db.close()}
     child=await startTestServer(dir,port,undefined,scope)
     expect((await request.get('/api/dm')).status()).toBe(200)
