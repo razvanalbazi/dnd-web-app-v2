@@ -16,6 +16,12 @@ export function migrateHealth(db:DatabaseSync){
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
+// Older encounters may predate stored enemy maxima. Preserve their known HP
+// and freeze the inferred cap when an LP action next writes the participant.
+export function enemyMaxHp(fighter:{maxHp?:number,startingHp?:number,hp:number}){
+  return fighter.maxHp??Math.max(fighter.startingHp??0,fighter.hp)
+}
+
 export function heroMaxHp(db:DatabaseSync,campaign:string,fighter:{id:string,maxHp?:number}):number{
   if(fighter.maxHp!==undefined)return fighter.maxHp
   const row=db.prepare('SELECT COALESCE(max_hp,hp) AS maximum FROM characters WHERE campaign=? AND id=?').get(campaign,fighter.id)

@@ -1,4 +1,4 @@
-import {heroMaxHp} from './health.ts'
+import {enemyMaxHp,heroMaxHp} from './health.ts'
 import {armorProfile} from './armor-profiles.ts'
 import {ruleProfile} from './rule-profiles.ts'
 import {classArmorFor} from './class-profiles.ts'
@@ -19,7 +19,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
  CREATE TABLE battle_requests(campaign TEXT NOT NULL,request TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(campaign,request));
  PRAGMA user_version=4;COMMIT;`)
  const url='/api/dm/campaigns/:campaign/battle'
- const withGear=(b:Battle|null,fighterCampaign:string)=>b?{...b,fighters:b.fighters.map(f=>({...f,...(f.hero?{maxHp:heroMaxHp(db,fighterCampaign,f)}:{}),...combatGear(db,f),...classArmorFor(db,f)}))}:null
+ const withGear=(b:Battle|null,fighterCampaign:string)=>b?{...b,fighters:b.fighters.map(f=>({...f,maxHp:f.hero?heroMaxHp(db,fighterCampaign,f):enemyMaxHp(f),...combatGear(db,f),...classArmorFor(db,f)}))}:null
  const read=(id:string):Battle|null=>{const row=db.prepare('SELECT state FROM battles WHERE campaign=?').get(id);return row?JSON.parse(String(row.state)):null}
  app.get<{Params:{campaign:string}}>(url,(req)=>({battle:withGear(read(req.params.campaign),req.params.campaign),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
  app.post<{Params:{campaign:string},Body:Input}>(url,{bodyLimit:32768},(req,res)=>{
@@ -61,7 +61,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
         typeof phase.name!=='string'||!phase.name.trim()||phase.name.length>48||/[\p{Cc}\p{Cf}]/u.test(phase.name)||
         !integer(phase.threshold,1,enemy.hp-1)||!integer(phase.armorDelta,-5,5)))throw new RangeError()
       fighters.push({...(phase?{bossPhase:{name:phase.name.trim(),threshold:phase.threshold,armorDelta:phase.armorDelta,active:false,triggered:false}}:{}),
-        id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
+        id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,maxHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
     }
     battle={fighters:fighters.sort((a,b)=>b.initiative-a.initiative),turn:0,round:1,revision,pending:null,log:['Begegnung begonnen.']}
    }else{
@@ -128,7 +128,13 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       if(!target||!integer(b.amount,0,9999))throw new RangeError()
       if(b.action==='damage'&&battle.pending!==target.id)throw new RangeError()
       if(b.action==='correct'&&(typeof b.reason!=='string'||!b.reason.trim()||b.reason.length>200))throw new RangeError()
+      const maximum=target.hero?heroMaxHp(db,id,target):enemyMaxHp(target)
+      if(b.action==='correct'&&b.amount>maximum){
+        db.exec('ROLLBACK')
+        return res.code(400).send({code:'hp-above-max',maxHp:maximum})
+      }
       const before=target.hp
+      target.maxHp=maximum
       target.hp=b.action==='damage'?Math.max(0,target.hp-b.amount):b.amount
       if(b.action==='damage')battle.pending=null
       if(target.hero)db.prepare('UPDATE characters SET hp=? WHERE id=? AND campaign=?').run(target.hp,target.id,id)

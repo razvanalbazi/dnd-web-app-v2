@@ -45,6 +45,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
   const [status,setStatus]=useState('')
   const [syncError,setSyncError]=useState('')
   const [choice,setChoice]=useState('')
+  const [correctionChoice,setCorrectionChoice]=useState('')
   const [heroChoices,setHeroChoices]=useState<string[]|null>(null)
   const [enemyCount,setEnemyCount]=useState(1)
   const roster=heroChoices===null
@@ -110,6 +111,13 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
       const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
       if(!response.ok){
         if(response.status===409){const latest=await readBattle();accept(latest.battle,latest.battle?.revision??latest.history[0]?.revision??0,latest.history)}
+        if(action==='correct'&&response.status===400){
+          const problem=await response.json().catch(()=>null)
+          if(problem?.code==='hp-above-max'&&Number.isInteger(problem.maxHp)){
+            setStatus('Die korrigierten LP dürfen höchstens '+problem.maxHp+' betragen.')
+            return
+          }
+        }
         throw Error()
       }
       const result=await response.json()
@@ -130,6 +138,8 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
 
   if(!ready)return <p role="status" className="dm-battle-status">{status||syncError}</p>
   const actor=battle?.fighters[battle.turn]
+  const correctionTarget=battle?.fighters.find(f=>f.id===correctionChoice)??battle?.fighters[0]
+  const correctionMax=correctionTarget?.maxHp??correctionTarget?.startingHp??correctionTarget?.hp??0
   const targets=battle?.fighters.filter(f=>f.id!==actor?.id)??[]
   const target=targets.find(f=>f.id===choice)??targets[0]
   const archive=history.map(h=><details key={h.revision} className="dm-history">
@@ -249,8 +259,9 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
           {battle.fighters.flatMap(f=>(f.conditions??[]).map(label=><form key={f.id+label} onSubmit={submit}><input type="hidden" name="target" value={f.id}/><input type="hidden" name="condition" value={label}/><button disabled={busy} value="condition-remove">{label} bei {f.name} entfernen</button></form>))}
         </details>
         <details><summary>DM-Korrektur</summary><form onSubmit={submit}>
-          <label>Figur<select aria-label="Figur" name="target">{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
-          <NumberField label="Korrigierte LP" name="amount" value={0} min={0} max={9999}/>
+          <label>Figur<select aria-label="Figur" name="target" value={correctionTarget?.id??''} onChange={e=>setCorrectionChoice(e.target.value)}>{battle.fighters.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+          <NumberField key={correctionTarget?.id} label="Korrigierte LP" name="amount" value={correctionTarget?.hp??0} min={0} max={correctionMax}/>
+          <p>LP-Maximum der ausgewählten Figur: {correctionMax}</p>
           <label>Begründung<input required name="reason" maxLength={200}/></label>
           <button disabled={busy} value="correct">Korrektur speichern</button>
         </form>

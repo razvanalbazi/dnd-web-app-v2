@@ -1,4 +1,4 @@
-import {heroMaxHp} from './health.ts'
+import {enemyMaxHp,heroMaxHp} from './health.ts'
 import {combatGear} from './equipment.ts'
 import {resourceFor,spellModifier,spendAbility,type Details} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
@@ -7,7 +7,7 @@ import type { FastifyInstance } from 'fastify'
 import { attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type ConditionArmor,type HealingResult } from '../shared/combat.ts'
 import { loadDetails } from './sheets.ts'
 
-type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, maxHp?:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
+type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, startingHp?:number, maxHp?:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
 type PlayerAttack = {actor:string, target:string, hit:boolean, origin:'dm'|'player'}
 type Battle = {
   revision:number, turn:number, fighters:Fighter[], pending:string|null,
@@ -137,6 +137,7 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     const attack=battle.playerAttack
     if(attack?.origin!=='player'||attack.actor!==who.character||!attack.hit||attack.target!==target.id||battle.pending!==target.id)throw new Rejected(409)
     const before=target.hp
+    target.maxHp=enemyMaxHp(target)
     target.hp=Math.max(0,before-body.amount!)
     battle.pending=null
     battle.log.push(target.name+': '+before+' → '+target.hp+' LP · Schaden '+body.amount+' ('+actor.name+')')
