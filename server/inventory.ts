@@ -61,18 +61,23 @@ function migrate(db:DatabaseSync) {
   }
 }
 
-export function inventoryFor(db:DatabaseSync,characterId:string) {
+export function inventoryFor(db:DatabaseSync,characterId:string,playerArtwork=false) {
   const eligible=equipmentEligibility(db,characterId)
-  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,bic.card,e.profile,SUM(g.quantity) AS quantity,
+  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,bic.card,e.profile,
+    CASE WHEN ? THEN (SELECT a.source_hash FROM item_artwork a
+      JOIN item_artwork_releases r ON r.campaign=a.campaign AND r.item=a.item AND r.revision=a.source_hash
+      WHERE a.campaign=i.campaign AND a.item=i.id) END AS artwork,
+    SUM(g.quantity) AS quantity,
     COALESCE((SELECT t.equipped FROM treasury t WHERE t.character=g.character AND t.item=i.id AND t.action='equip' ORDER BY t.rowid DESC LIMIT 1),0) AS equipped
     FROM inventory_changes g JOIN items i ON i.id=g.item AND i.campaign=g.campaign
     LEFT JOIN item_equipment e ON e.item=i.id AND e.campaign=i.campaign
     LEFT JOIN blueprint_items b ON b.item=i.id AND b.campaign=i.campaign
     LEFT JOIN blueprint_item_cards bic ON bic.item=i.id AND bic.campaign=i.campaign
-    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>{
+    WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(playerArtwork?1:0,characterId).map(row=>{
       const profile=row.profile===null?undefined:JSON.parse(String(row.profile)) as EquipmentProfile
       const qualifies=profile?eligible(profile):false
       return {id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1,
+      ...(typeof row.artwork==='string'?{artwork:row.artwork}:{}),
       ...(profile?{equipment:profile,eligible:qualifies,active:qualifies&&row.equipped===1}:{}),
       ...(row.rarity===null?{}:{rarity:String(row.rarity),value:Number(row.value)}),
       ...(typeof row.card==='string'?{card:ownedItemProfile(JSON.parse(row.card) as ItemCardProfile)}:{})}

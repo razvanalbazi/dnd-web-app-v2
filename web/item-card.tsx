@@ -53,8 +53,9 @@ function ImportedCard({card}:{card:ItemCardProfile|OwnedItemProfile}){
   </>
 }
 
-export function ItemCard({item}:{item:ItemTraits & {name:string,description:string,quantity?:number,equipped?:boolean}}){
-  return <details className="item-card"><summary aria-label={'Details zu '+item.name}>
+export function ItemCard({item,image}:{item:ItemTraits & {name:string,description:string,quantity?:number,equipped?:boolean},image?:string}){
+  return <details className={image?"item-card item-card-illustrated":"item-card"}><summary aria-label={'Details zu '+item.name}>
+    {image&&<img className="item-card-art" src={image} alt={'Bild zu '+item.name} loading="lazy"/>}
     <strong>{item.name}</strong>{item.quantity!==undefined&&<small>Menge {item.quantity}{item.equipped?' · Ausgerüstet':''}</small>}
   </summary>
     <dl>{item.rarity&&<><div><dt>Seltenheit</dt><dd>{item.rarity&&rarities[item.rarity]}</dd></div>

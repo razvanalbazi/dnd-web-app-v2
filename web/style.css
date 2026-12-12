@@ -58,3 +58,5 @@
 .dm-access-panel li { margin-block: .4rem; overflow-wrap: anywhere; }
 
 .item-artwork-preview{display:block;width:min(100%,16rem);max-height:16rem;object-fit:contain;object-position:left center;border-radius:.5rem}
+
+.item-card-art{display:block;width:4rem;height:3rem;object-fit:cover;border-radius:.45rem;background:var(--surface,#26252b)}

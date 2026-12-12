@@ -1,4 +1,4 @@
-import {ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION} from './item-artwork.ts'
+import {ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION,PLAYER_ARTWORK_SCHEMA_VERSION} from './item-artwork.ts'
 import {DM_AUTH_SCHEMA_VERSION} from './dm-auth.ts'
 import {DatabaseSync,backup} from 'node:sqlite'
 import {mkdirSync,chmodSync,existsSync,openSync,closeSync,linkSync,unlinkSync} from 'node:fs'
@@ -13,7 +13,7 @@ if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert be
 const original=new DatabaseSync(input,{readOnly:true})
 function verify(db:DatabaseSync){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION,PLAYER_ARTWORK_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  if(version>=6)db.prepare('SELECT character,contents FROM character_details LIMIT 0').all()
  if(version>=7){
@@ -75,6 +75,7 @@ function verify(db:DatabaseSync){
   db.prepare('SELECT campaign,item,source_id,source_hash,width,height,body FROM item_artwork LIMIT 0').all()
  }
  if(version>=ITEM_WEBP_SCHEMA_VERSION)db.prepare('SELECT mime FROM item_artwork LIMIT 0').all()
+ if(version>=PLAYER_ARTWORK_SCHEMA_VERSION)db.prepare('SELECT campaign,item,revision FROM item_artwork_releases LIMIT 0').all()
  if(version>=29){
   db.prepare('SELECT campaign,source_id,content FROM blueprint_class_sources LIMIT 0').all()
   db.prepare('SELECT campaign,source_id,class_source,profile,content FROM blueprint_specialization_sources LIMIT 0').all()

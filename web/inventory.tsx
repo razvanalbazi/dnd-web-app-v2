@@ -264,8 +264,9 @@ function PartyTreasury({id,items,version,reload}:{id:string,items:Item[],version
 }
 
 function ItemArtwork({campaign}:{campaign:string}){
-  const [images,setImages]=useState<{item:string,name:string,revision:string}[]>([]),[selected,setSelected]=useState('')
+  const [images,setImages]=useState<{item:string,name:string,revision:string,released:boolean}[]>([]),[selected,setSelected]=useState('')
   const [revision,reload]=useState(0),[error,setError]=useState('')
+  const [releaseBusy,setReleaseBusy]=useState(false),[releaseStatus,setReleaseStatus]=useState('')
   const base='/api/dm/campaigns/'+encodeURIComponent(campaign)+'/item-artwork'
   useEffect(()=>{
     const controller=new AbortController()
@@ -280,14 +281,35 @@ function ItemArtwork({campaign}:{campaign:string}){
     return ()=>controller.abort()
   },[base,revision])
   const image=images.find(row=>row.item===selected)??images[0]
+  async function toggleImage(){
+    if(!image||releaseBusy)return
+    setReleaseBusy(true);setReleaseStatus('')
+    try{
+      const response=await fetch(base+'/'+encodeURIComponent(image.item)+'/release',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({expected:image.revision,release:!image.released})
+      })
+      reload(value=>value+1)
+      if(!response.ok){
+        setReleaseStatus(response.status===409?'Das Bild hat sich geändert. Bitte die neue Vorschau prüfen.':'Die Bildfreigabe konnte nicht geändert werden.')
+        return
+      }
+      setReleaseStatus(image.released?'Bildfreigabe widerrufen.':'Bild für Figuren freigegeben, die den Gegenstand besitzen.')
+    }catch{setReleaseStatus('Die Bildfreigabe konnte nicht bestätigt werden.')}
+    finally{setReleaseBusy(false)}
+  }
   return <>
     <ArchiveBatch base={'/api/dm/campaigns/'+encodeURIComponent(campaign)} mode="artwork" onImported={()=>reload(value=>value+1)}/>
     {error&&<p role="alert">{error}</p>}
     {image&&<section aria-label="Private Bildvorschau" className="inventory-form">
-      <label>Gegenstandsbild anzeigen<select value={image.item} onChange={event=>setSelected(event.currentTarget.value)}>
+      <label>Gegenstandsbild anzeigen<select value={image.item} onChange={event=>{setSelected(event.currentTarget.value);setReleaseStatus('')}}>
         {images.map(row=><option key={row.item} value={row.item}>{row.name}</option>)}
       </select></label>
       <img className="item-artwork-preview" src={base+'/'+encodeURIComponent(image.item)+'?v='+encodeURIComponent(image.revision)} alt={'Bild zu '+image.name}/>
+      <button type="button" disabled={releaseBusy} onClick={()=>void toggleImage()}>
+        {image.released?'Bildfreigabe widerrufen':'Bild für Besitzer freigeben'}
+      </button>
+      <p role="status">{releaseStatus}</p>
     </section>}
   </>
 }

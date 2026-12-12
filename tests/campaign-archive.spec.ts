@@ -930,3 +930,76 @@ test('Belohnungen ohne freigegebene Handelswerte bleiben vergebbar und handelsge
   await grantForm.getByLabel('Details zu '+zero.name).click()
   await expect(page.getByText('0 Gold',{exact:true}).first()).toBeVisible()
 })
+
+test('Spielerkacheln zeigen ausschließlich ausdrücklich freigegebene Bilder eigener Gegenstände',async({page,browser})=>{
+  const image=await sharp({create:{width:4,height:3,channels:3,background:'#345678'}}).webp().toBuffer()
+  const item=card(1)
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin}
+  const create=(path:string,data:object)=>page.request.post(origin+path,{headers,data})
+  const name='Synthetische Bildfreigabe'
+  const {id}=await (await create('/api/dm/campaigns',{name})).json()
+  const base='/api/dm/campaigns/'+id
+  const get=async(path='')=>(await (await page.request.get(origin+base+path)).json())
+  const zipPost=(path:string,bytes:Buffer,ticket='')=>page.request.post(origin+base+path,{
+    headers:{...headers,'content-type':'application/zip','x-archive-ticket':ticket},data:bytes
+  })
+  const archive=zip(members({version:3,items:[item],recipes:[]}))
+  let ticket=(await (await zipPost('/item-archives/preview',archive)).json()).ticket
+  expect((await zipPost('/item-archives/import',archive,ticket)).status()).toBe(200)
+  const {items:[registered]}=await get('/items')
+  const revision=createHash('sha256').update(image).digest('hex')
+  const entries=[{id:'Spielerbildreferenz',itemId:item.id,file:'images/test.webp',bytes:image.length,sha256:revision}]
+  const media=zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify({version:1,format:'spieltisch-item-artwork',entries}))},
+    {name:entries[0].file,bytes:image}])
+  ticket=(await (await zipPost('/item-artwork-archives/preview',media)).json()).ticket
+  expect((await zipPost('/item-artwork-archives/import',media,ticket)).status()).toBe(200)
+  const imageUrl=origin+'/api/player/item-artwork/'+registered.id+'?v='+revision
+  const first=await browser.newPage(),other=await browser.newPage(),beamer=await browser.newPage()
+  async function assign(client:typeof first,heroName:string){
+    expect((await create(base+'/characters',{name:heroName,hp:8})).status()).toBe(204)
+    const {code}=await (await create(base+'/invite',{})).json()
+    expect((await client.request.post(origin+'/api/player/join',{headers,data:{code,name:heroName}})).status()).toBe(204)
+    const table=await get()
+    const member=table.members.find((row:{name:string})=>row.name===heroName)
+    const hero=table.characters.find((row:{name:string})=>row.name===heroName)
+    expect((await create(base+'/members/'+member.id,{character:hero.id})).status()).toBe(204)
+    await client.goto(origin+'/player')
+    await expect(client.getByRole('heading',{name:heroName,exact:true})).toBeVisible()
+    return {hero,member}
+  }
+  try{
+    const owner=await assign(first,'Besitzende Testfigur')
+    const nonOwner=await assign(other,'Andere Testfigur')
+    expect((await create(base+'/grants',{characterId:owner.hero.id,itemId:registered.id,quantity:1,requestId:randomUUID()})).status()).toBe(204)
+    const projection=await (await create(base+'/projection',{action:'invite'})).json()
+    expect((await beamer.request.post(origin+'/api/display/join',{headers,data:projection})).status()).toBe(204)
+    expect((await first.request.get(imageUrl)).status()).toBe(404)
+    await page.reload()
+    await page.getByRole('button',{name,exact:true}).click()
+    const artwork=page.getByRole('region',{name:'Private Bildvorschau'})
+    await artwork.getByRole('button',{name:'Bild für Besitzer freigeben'}).click()
+    const target=first.getByRole('region',{name:'Inventar'}).getByRole('img',{name:'Bild zu '+item.name})
+    await expect(target).toBeVisible()
+    expect((await first.request.get(imageUrl)).headers()['content-type']).toBe('image/webp')
+    expect((await other.request.get(imageUrl)).status()).toBe(404)
+    expect((await beamer.request.get(imageUrl)).status()).toBe(404)
+    expect((await create(base+'/item-artwork/'+registered.id+'/release',{expected:'0'.repeat(64),release:false})).status()).toBe(409)
+    await artwork.getByRole('button',{name:'Bildfreigabe widerrufen'}).click()
+    await expect(target).toHaveCount(0)
+    expect((await first.request.get(imageUrl)).status()).toBe(404)
+    await artwork.getByRole('button',{name:'Bild für Besitzer freigeben'}).click()
+    await expect(target).toBeVisible()
+    const buyback=await (await create(base+'/shop',{action:'buyback',requestId:randomUUID(),itemId:registered.id,price:1,stock:1})).json()
+    const {buyerScope}=await (await first.request.get(origin+'/api/player/shop')).json()
+    expect((await first.request.post(origin+'/api/player/shop/sell',{headers,data:{
+      buyerScope,offerId:buyback.id,characterId:owner.hero.id,requestId:randomUUID(),expectedPrice:1
+    }})).status()).toBe(204)
+    expect((await first.request.get(imageUrl)).status()).toBe(404)
+    expect((await other.request.get(imageUrl)).status()).toBe(404)
+    expect(nonOwner.hero.id).not.toBe(owner.hero.id)
+  }finally{await Promise.all([first.close(),other.close(),beamer.close()])}
+})

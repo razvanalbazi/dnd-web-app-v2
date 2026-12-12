@@ -8,7 +8,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { PlayerTurn } from './player-turn.js'
 import { attributes, type Details } from '../shared/sheet.js'
 
-type Item = ItemTraits & {id:string,name:string,description:string,quantity:number,equipped:boolean}
+type Item = ItemTraits & {artwork?:string,id:string,name:string,description:string,quantity:number,equipped:boolean}
 import {ClassFeatureList,PlayerClassReference} from './class-profiles.js'
 import {defaultBaseArmor,effectiveArmor,normalizedBaseArmor,type ArmorSource,type ClassFeatureStatus} from '../shared/combat.js'
 type Sheet = { portrait:string|null; armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; classReference:AssignedClassReference|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
@@ -93,7 +93,7 @@ export function Player() {
       <section id="faehigkeiten" tabIndex={-1} className="player-panel"><h3>Fähigkeiten</h3><AbilityList details={sheet.details}/></section></>}
       <section id="inventar" tabIndex={-1} className="player-panel" aria-label="Inventar"><h3>Inventar</h3><p className="carried-gold">Gold: {sheet.gold}</p>
         {sheet.inventory.length ? <ul className="carried-items">{sheet.inventory.map(item=>
-          <li key={item.id}>{hasItemDetails(item)?<ItemCard item={item}/>:<details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span>{item.equipped&&<small>Ausgerüstet</small>}</summary>
+          <li key={item.id}>{hasItemDetails(item)?<ItemCard item={item} image={item.artwork?'/api/player/item-artwork/'+encodeURIComponent(item.id)+'?v='+encodeURIComponent(item.artwork):undefined}/>:<details><summary><strong>{item.name}</strong><span>Menge {item.quantity}</span>{item.equipped&&<small>Ausgerüstet</small>}</summary>
             <p>{item.description || 'Keine Beschreibung hinterlegt.'}</p></details>}</li>)}</ul> : <p>Dein Inventar ist leer.</p>}
       </section>
       {sheet.characterId&&<PlayerShop characterId={sheet.characterId} holdings={sheet.inventory} onPurchase={()=>setReload(n=>n+1)}/>}
