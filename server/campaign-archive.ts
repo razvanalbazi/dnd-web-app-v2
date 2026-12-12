@@ -1,3 +1,4 @@
+import {artworkWebp} from './webp.ts'
 import {classBatch,InvalidClassBatch} from './class-batches.ts'
 import {itemArtworkBatch,type ItemArtwork} from './item-artwork.ts'
 import {applyItemBatch,previewItemBatch} from './item-batches.ts'
@@ -27,7 +28,7 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
 type ArchiveContents='classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'
-const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.png$/
+const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp)$/
 function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
   const budget=filename==='blueprint.json'||filename==='classes.json'?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
   requireValid(zip.length>=22&&zip.length<=budget)
@@ -37,7 +38,7 @@ function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:
   const count=zip.readUInt16LE(end+10)
   const artwork=filename==='item-artwork'
   requireValid(artwork?count>=2&&count<=MAX_ITEM_ARTWORK_FILES+1:count===2,
-    artwork?'Ein Bildpaket braucht 1 bis 32 PNG-Dateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
+    artwork?'Ein Bildpaket braucht 1 bis 32 PNG- oder WebP-Dateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
   requireValid(zip.readUInt32LE(end+4)===0&&zip.readUInt16LE(end+8)===count&&offset+bytes===end)
   const entries:Entry[]=[]
   const names=new Set<string>()
@@ -136,40 +137,47 @@ function readPortraitArchive(zip:Buffer):ImportedPortrait{
   catch{throw new InvalidArchive('Porträt-PNG nicht lesbar oder nicht unterstützt. Verwende nicht-interlaced 8-Bit-RGB/RGBA bis 5 MiB, höchstens 2048 Pixel pro Achse und insgesamt 2.097.152 Pixel. Als Zusatzdaten sind nur pHYs-Auflösungsangaben erlaubt. sRGB und gAMA werden nicht unterstützt.')}
 }
 
-function readItemArtwork(zip:Buffer):ItemArtwork[]{
+async function readItemArtwork(zip:Buffer):Promise<ItemArtwork[]>{
   const files=readZip(zip,'item-artwork')
   let manifest:unknown
   try{manifest=parseUniqueJson(utf8.decode(files.get('manifest.json')!))}
   catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
   files.delete('manifest.json')
   requireValid(record(manifest,['format','version','entries'])&&manifest.format==='spieltisch-item-artwork'&&manifest.version===1&&
-    Array.isArray(manifest.entries)&&manifest.entries.length===files.size,'Das Bildmanifest muss alle PNG-Dateien genau einmal beschreiben.')
+    Array.isArray(manifest.entries)&&manifest.entries.length===files.size,'Das Bildmanifest muss alle Bilddateien genau einmal beschreiben.')
   const sourceIds=new Set<string>(),itemIds=new Set<string>(),names=new Set<string>()
-  const entries:{id:string,itemId:string,sha256:string,data:Buffer}[]=[]
+  const entries:{id:string,itemId:string,sha256:string,replaceSha256?:string,data:Buffer,mime:ItemArtwork['mime']}[]=[]
   for(const entry of manifest.entries as unknown[]){
-    requireValid(record(entry,['id','itemId','file','bytes','sha256'])&&sourceItemId(entry.id)&&sourceItemId(entry.itemId)&&
+    const keys=['id','itemId','file','bytes','sha256']
+    if(entry&&typeof entry==='object'&&Object.hasOwn(entry,'replaceSha256'))keys.push('replaceSha256')
+    requireValid(record(entry,keys)&&sourceItemId(entry.id)&&sourceItemId(entry.itemId)&&
       typeof entry.file==='string'&&typeof entry.sha256==='string'&&sha256.test(entry.sha256)&&
       !sourceIds.has(entry.id)&&!itemIds.has(entry.itemId)&&!names.has(entry.file),'Bildverweise müssen pro Datei und Gegenstand eindeutig sein.')
+    const replaceSha256=entry.replaceSha256
+    requireValid(replaceSha256===undefined||(typeof replaceSha256==='string'&&sha256.test(replaceSha256)),'Ungültiger Hash des zu ersetzenden Bildes.')
     const data=files.get(entry.file)
-    requireValid(data&&entry.bytes===data.length&&digest(data)===entry.sha256,'PNG-Datei, Größe oder SHA-256 stimmt nicht.')
+    requireValid(data&&entry.bytes===data.length&&digest(data)===entry.sha256,'Bilddatei, Größe oder SHA-256 stimmt nicht.')
     sourceIds.add(entry.id);itemIds.add(entry.itemId);names.add(entry.file)
-    entries.push({id:entry.id,itemId:entry.itemId,sha256:entry.sha256,data})
+    const mime=entry.file.endsWith('.webp')?'image/webp':'image/png'
+    entries.push({id:entry.id,itemId:entry.itemId,sha256:entry.sha256,data,mime,...(replaceSha256?{replaceSha256}:{})})
   }
   let remainingPixels=8_388_608
-  return entries.map(({data,...entry})=>{
+  const images:ItemArtwork[]=[]
+  for(const {data,...entry} of entries){
     try{
-      const image=portraitPng(data,remainingPixels)
+      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels):portraitPng(data,remainingPixels)
       remainingPixels-=image.width*image.height
-      return {...entry,...image}
-    }catch{throw new InvalidArchive('Nicht unterstütztes PNG oder Bildbudget überschritten. Erlaubt sind 8-Bit-RGB/RGBA ohne Interlacing, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
-  })
+      images.push({...entry,...image})
+    }catch{throw new InvalidArchive('Nicht unterstütztes PNG/WebP oder Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
+  }
+  return images
 }
 
 const digest=(zip:Buffer)=>createHash('sha256').update(zip).digest('hex')
 const sha256=/^[a-f0-9]{64}$/
 const ticketTtl=10*60*1000
 
-export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(cookie?:string)=>string){
+export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(cookie?:string)=>string,validSession:(cookie?:string)=>boolean){
   const ticketKey=randomBytes(32)
   function signature(session:string,hash:string,expiry:string){
     return createHmac('sha256',ticketKey).update(session+':'+hash+':'+expiry).digest()
@@ -250,9 +258,10 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
         }
       })
     }
+    let artworkBusy=false
     for(const confirm of [false,true]){
       const path='/api/dm/campaigns/:campaign/item-artwork-archives/'+(confirm?'import':'preview')
-      scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},(req,res)=>{
+      scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},async (req,res)=>{
         if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
           return res.code(415).send({error:'ZIP als application/zip senden.'})
         }
@@ -261,15 +270,22 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
         if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
           return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
         }
+        if(artworkBusy)return res.code(429).send({error:'Ein Bildpaket wird verarbeitet. Bitte erneut versuchen.'})
+        artworkBusy=true
         try{
-          const result=itemArtworkBatch(db,campaign,readItemArtwork(req.body),confirm)
+          const pictures=await readItemArtwork(req.body)
+          if(!validSession(req.headers.cookie))return res.code(401).send()
+          if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
+            return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
+          }
+          const result=itemArtworkBatch(db,campaign,pictures,confirm)
           if(!result)return res.code(404).send({error:'Kampagne nicht gefunden.'})
           if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Fehlende oder abweichende Gegenstandsverweise. Es wurde kein Bild übernommen.'})
           return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
           if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
           throw error
-        }
+        }finally{artworkBusy=false}
       })
     }
     for(const confirm of [false,true]){

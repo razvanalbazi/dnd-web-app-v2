@@ -40,9 +40,9 @@ export function storePortrait(db:DatabaseSync,campaign:string,image:ImportedPort
     .get(campaign,image.sourceId,image.classId,image.sourceHash)
 }
 
-export function sendPng(res:FastifyReply,row?:{body?:unknown}){
+export function sendImage(res:FastifyReply,row?:{body?:unknown,mime?:unknown}){
   if(!(row?.body instanceof Uint8Array))return res.code(404).send()
-  return res.type('image/png').header('X-Content-Type-Options','nosniff').header('Cross-Origin-Resource-Policy','same-origin')
+  return res.type(row.mime==='image/webp'?'image/webp':'image/png').header('X-Content-Type-Options','nosniff').header('Cross-Origin-Resource-Policy','same-origin')
     .send(Buffer.from(row.body))
 }
 
@@ -57,7 +57,7 @@ export function portraitRoutes(app:FastifyInstance,db:DatabaseSync){
       "WHERE m.campaign=? AND m.kind='portrait' ORDER BY m.source_id"
     ].join(' ')).all(req.params.campaign)
   }))
-  app.get<{Params:Campaign&{id:string}}>(base+'/portraits/:id',(req,res)=>sendPng(res,
+  app.get<{Params:Campaign&{id:string}}>(base+'/portraits/:id',(req,res)=>sendImage(res,
     db.prepare("SELECT body FROM campaign_media WHERE campaign=? AND id=? AND kind='portrait'").get(req.params.campaign,req.params.id)))
   app.post<{Params:Campaign&{character:string},Body:{asset:string|null,expected:string|null}}>(
     base+'/characters/:character/portrait',(req,res)=>{
@@ -80,7 +80,7 @@ export function portraitRoutes(app:FastifyInstance,db:DatabaseSync){
     })
   app.get<{Params:{id:string}}>('/api/player/portrait/:id',(req,res)=>{
     const token=req.headers.cookie?.match(/(?:^|;\s*)player=([\w-]+)/)?.[1]??''
-    return sendPng(res,db.prepare([
+    return sendImage(res,db.prepare([
       'SELECT a.body FROM members m JOIN character_portraits p ON p.campaign=m.campaign AND p.character=m.character',
       'JOIN campaign_media a ON a.id=p.asset AND a.campaign=p.campaign',
       "WHERE m.session=? AND m.expires>? AND a.id=? AND a.kind='portrait'"

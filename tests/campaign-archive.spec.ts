@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import {pngChunk} from '../server/png.ts'
 import {expect,test} from '@playwright/test'
 import {createHash,randomUUID} from 'node:crypto'
@@ -705,6 +706,13 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
       pngChunk('IDAT',deflateSync(Buffer.alloc((width*3+1)*height))),pngChunk('IEND',Buffer.alloc(0))])
   }
   const image=png(4,4)
+  const webp=await sharp({create:{width:4,height:3,channels:4,background:{r:35,g:100,b:120,alpha:0.5}}}).webp().toBuffer()
+  const nativeMedia=(raw:Buffer,file:string,replaceSha256?:string)=>{
+    const entries=[{id:replaceSha256?'Bild-0':'Nativer-WebP-Quelltest',itemId:replaceSha256?'Stapel-1':'Stapel-33',
+      file,bytes:raw.length,sha256:createHash('sha256').update(raw).digest('hex'),...(replaceSha256?{replaceSha256}:{})}]
+    const manifest={version:1,format:'spieltisch-item-artwork',entries}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:file,bytes:raw}])
+  }
   const artwork=(count:number,bitmap=image,missing=false,hash?:string)=>{
     const entries=Array.from({length:count},(_,index)=>({
       id:'Bild-'+index,itemId:'Stapel-'+(missing&&index===0?999:index+1),file:'images/bild-'+index+'.png',
@@ -723,7 +731,7 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
   expect(setup.status()).toBe(200)
   const {id}=await setup.json(),base=origin+'/api/dm/campaigns/'+id
   const postZip=(suffix:string,body:Buffer,ticket='')=>page.request.post(base+suffix,{headers:{...headers,'x-archive-ticket':ticket},data:body})
-  const cards=zip(members({version:3,items:Array.from({length:32},(_,index)=>card(index+1)),recipes:[]}))
+  const cards=zip(members({version:3,items:Array.from({length:33},(_,index)=>card(index+1)),recipes:[]}))
   const {ticket}=await (await postZip('/item-archives/preview',cards)).json()
   expect((await postZip('/item-archives/import',cards,ticket)).status()).toBe(200)
   const getArtwork=async()=>(await page.request.get(base+'/item-artwork')).json()
@@ -759,6 +767,33 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
   const changed=await (await postZip(endpoint+'/preview',artwork(1,png(3,3)))).json()
   expect(changed).toEqual({added:0,unchanged:0,conflicts:['Stapel-1']})
   expect((await getArtwork()).images).toHaveLength(32)
+  expect((await postZip(endpoint+'/preview',nativeMedia(image,'images/nativ.webp'))).status()).toBe(400)
+  const damaged=Buffer.from(webp.subarray(0,webp.length-2))
+  damaged.writeUInt32LE(damaged.length-8,4)
+  expect((await postZip(endpoint+'/preview',nativeMedia(damaged,'images/nativ.webp'))).status()).toBe(400)
+  await panel.getByLabel('Bildpaket ZIP').setInputFiles({
+    name:'nativ.zip',mimeType:'application/zip',buffer:nativeMedia(webp,'images/nativ.webp')
+  })
+  await panel.getByRole('button',{name:'Bilder prüfen'}).click()
+  await expect(panel.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  await panel.getByRole('button',{name:'Bilder übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('1 Bilder übernommen · 0 unverändert.')
+  await select.selectOption({label:'Mustergegenstand 33'})
+  const webpPicture=page.getByRole('img',{name:'Bild zu Mustergegenstand 33'})
+  await expect.poll(()=>webpPicture.evaluate((node:HTMLImageElement)=>node.naturalHeight)).toBe(3)
+  const webpUrl=origin+(await webpPicture.getAttribute('src'))
+  const downloaded=await page.request.get(webpUrl)
+  expect(downloaded.headers()['content-type']).toBe('image/webp')
+  expect(await downloaded.body()).toEqual(webp)
+  const wrongBase=nativeMedia(webp,'images/nativ.webp','0'.repeat(64))
+  expect(await (await postZip(endpoint+'/preview',wrongBase)).json()).toEqual({added:0,unchanged:0,conflicts:['Stapel-1']})
+  const replacement=nativeMedia(webp,'images/nativ.webp',createHash('sha256').update(image).digest('hex'))
+  const replacementPreview=await (await postZip(endpoint+'/preview',replacement)).json()
+  expect(replacementPreview).toMatchObject({added:0,unchanged:0,replaced:1,conflicts:[]})
+  expect(await (await postZip(endpoint+'/import',replacement,replacementPreview.ticket)).json())
+    .toEqual({added:0,unchanged:0,replaced:1,conflicts:[]})
+  expect(await (await postZip(endpoint+'/import',replacement,replacementPreview.ticket)).json())
+    .toEqual({added:0,unchanged:1,conflicts:[]})
   const guest=await browser.newPage(),display=await browser.newPage()
   const dmPost=(suffix:string,data:object)=>page.request.post(base+suffix,{headers:{origin},data})
   try{
@@ -766,11 +801,13 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
     expect((await guest.request.post(origin+'/api/player/join',{headers:{origin},data:{name:'Gast im Bildtest',...playerInvite}})).status()).toBe(204)
     await guest.goto(origin+'/player')
     expect((await guest.request.get(url)).status()).toBe(401)
+    expect((await guest.request.get(webpUrl)).status()).toBe(401)
     const displayInvite=await (await dmPost('/projection',{action:'invite'})).json()
     expect((await display.request.post(origin+'/api/display/join',{headers:{origin},data:displayInvite})).status()).toBe(204)
     await display.goto(origin+'/display')
     await expect(display.getByLabel('Schwarzbild')).toBeVisible()
     expect((await display.request.get(url)).status()).toBe(401)
+    expect((await display.request.get(webpUrl)).status()).toBe(401)
   }finally{await Promise.all([guest.close(),display.close()])}
 })
 

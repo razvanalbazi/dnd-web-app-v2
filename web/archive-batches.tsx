@@ -1,7 +1,7 @@
 import {useState,type FormEvent} from 'react'
 import {MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES} from '../shared/campaign-archive.ts'
 
-type Preview={added:number,unchanged:number,conflicts:string[],ticket?:string}
+type Preview={added:number,unchanged:number,conflicts:string[],ticket?:string,replaced?:number}
 const modes={
   items:{title:'Gegenstandsstapel',input:'Gegenstandspaket ZIP',check:'Stapel prüfen',apply:'Stapel übernehmen',unit:'Vorlagen',conflict:'Abweichende Quell-IDs',endpoint:'item-archives',limit:MAX_CAMPAIGN_ARCHIVE_BYTES},
   artwork:{title:'Gegenstandsbilder',input:'Bildpaket ZIP',check:'Bilder prüfen',apply:'Bilder übernehmen',unit:'Bilder',conflict:'Fehlende oder abweichende Gegenstands-IDs',endpoint:'item-artwork-archives',limit:MAX_MEDIA_ARCHIVE_BYTES},
@@ -26,7 +26,7 @@ export function ArchiveBatch({base,onImported,mode}:{base:string,onImported:()=>
         setMessage(typeof data?.error==='string'?data.error:'Das ZIP konnte nicht verarbeitet werden.')
       }else if(confirm){
         setPreview(null);onImported()
-        setMessage(data.added+' '+settings.unit+' übernommen · '+data.unchanged+' unverändert.')
+        setMessage(data.added+' '+settings.unit+' übernommen · '+data.unchanged+' unverändert.'+(data.replaced?' '+data.replaced+' ersetzt.':''))
       }else setPreview(data as Preview)
     }catch{setMessage('Antwort fehlt. Derselbe Stapel kann erneut geprüft und bestätigt werden.')}
     finally{setBusy(false)}
@@ -43,7 +43,7 @@ export function ArchiveBatch({base,onImported,mode}:{base:string,onImported:()=>
       <button disabled={busy||!file}>{settings.check}</button>
     </form>
     {preview&&<>
-      <p>{preview.added} neu · {preview.unchanged} unverändert · {preview.conflicts.length} Konflikte</p>
+      <p>{preview.added} neu · {preview.unchanged} unverändert · {preview.conflicts.length} Konflikte{preview.replaced?' · '+preview.replaced+' ersetzen':''}</p>
       {preview.conflicts.length>0&&<p>{settings.conflict}: {preview.conflicts.slice(0,8).join(', ')}{preview.conflicts.length>8?' …':''}</p>}
       {preview.ticket&&<button type="button" disabled={busy} onClick={()=>void submit(true)}>{settings.apply}</button>}
     </>}

@@ -1,4 +1,4 @@
-import {ITEM_ARTWORK_SCHEMA_VERSION} from './item-artwork.ts'
+import {ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION} from './item-artwork.ts'
 import {DM_AUTH_SCHEMA_VERSION} from './dm-auth.ts'
 import {DatabaseSync,backup} from 'node:sqlite'
 import {mkdirSync,chmodSync,existsSync,openSync,closeSync,linkSync,unlinkSync} from 'node:fs'
@@ -13,7 +13,7 @@ if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert be
 const original=new DatabaseSync(input,{readOnly:true})
 function verify(db:DatabaseSync){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  if(version>=6)db.prepare('SELECT character,contents FROM character_details LIMIT 0').all()
  if(version>=7){
@@ -62,7 +62,7 @@ function verify(db:DatabaseSync){
  }
  if(version>=21)db.prepare('SELECT seq,id,campaign,request,title,body,created_at FROM chronicle_entries LIMIT 0').all()
  const mediaTables=version>=30?Number(db.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE type='table' AND name IN ('campaign_media','character_portraits')").get()?.count):0
- if(version===30||version===ITEM_ARTWORK_SCHEMA_VERSION||mediaTables!==0){
+ if(version===30||version>=ITEM_ARTWORK_SCHEMA_VERSION||mediaTables!==0){
   db.prepare('SELECT campaign,id,source_id,class_source,source_hash,kind,width,height,body FROM campaign_media LIMIT 0').all()
   db.prepare('SELECT campaign,character,asset FROM character_portraits LIMIT 0').all()
  }
@@ -71,9 +71,10 @@ function verify(db:DatabaseSync){
   db.prepare('SELECT id,token,persistent,label,created FROM dm_devices LIMIT 0').all()
   db.prepare('SELECT scope,expires,uses FROM dm_attempts LIMIT 0').all()
  }
- if(version===ITEM_ARTWORK_SCHEMA_VERSION){
+ if(version>=ITEM_ARTWORK_SCHEMA_VERSION){
   db.prepare('SELECT campaign,item,source_id,source_hash,width,height,body FROM item_artwork LIMIT 0').all()
  }
+ if(version>=ITEM_WEBP_SCHEMA_VERSION)db.prepare('SELECT mime FROM item_artwork LIMIT 0').all()
  if(version>=29){
   db.prepare('SELECT campaign,source_id,content FROM blueprint_class_sources LIMIT 0').all()
   db.prepare('SELECT campaign,source_id,class_source,profile,content FROM blueprint_specialization_sources LIMIT 0').all()
