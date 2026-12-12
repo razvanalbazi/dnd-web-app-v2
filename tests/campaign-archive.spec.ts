@@ -1152,3 +1152,59 @@ test('Ein NSC-Stapel ergänzt private Dialogprofile, ohne spätere DM-Änderunge
     expect((await guest.request.get(origin+base+'/npcs')).status()).toBe(401)
   }finally{await guest.close()}
 })
+
+test('Importierte Gegner bleiben private Varianten mit editierbaren Startwerten und physischer Initiative',async({page,browser})=>{
+  const enemy={id:'Muster-Gegner',name:'Synthetische Wache',kind:'Wache',region:'Testbezirk',location:null,status:'Entwurf',
+    mechanics:['Nur am Spieltisch behandeln'],execution:'Manuell',portraitReference:null,sources:[],
+    variants:[{partySize:4,hp:18,armor:12,values:[{label:'Block',reference:'2'}]},
+      {partySize:5,hp:24,armor:null,values:[{label:'Verteidigung laut Vorlage',reference:'Quelle prüfen'}]}]}
+  const data=Buffer.from(JSON.stringify({version:1,enemies:[enemy]}))
+  const manifest={format:'spieltisch-enemy-library',version:1,files:{'enemies.json':{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}}}
+  const archive=zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'enemies.json',bytes:data}])
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Synthetische Gegnerbibliothek'
+  const {id}=await (await page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})).json()
+  const base=origin+'/api/dm/campaigns/'+id,endpoint=base+'/enemy-archives'
+  const api=(path:string,data:object)=>page.request.post(base+path,{headers,data})
+  const get=async(path:string)=>(await (await page.request.get(base+path)).json())
+  expect((await page.request.post(endpoint+'/import',{headers:zipHeaders,data:archive})).status()).toBe(409)
+  for(let i=1;i<=5;i++)expect((await api('/characters',{name:'Testfigur '+i,hp:10})).status()).toBe(204)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  await page.getByText('Gegnerbibliothek',{exact:true}).click()
+  const panel=page.getByRole('region',{name:'Gegnerstapel'})
+  await panel.getByLabel('Gegnerpaket ZIP').setInputFiles({name:'gegner.zip',mimeType:'application/zip',buffer:archive})
+  await panel.getByRole('button',{name:'Gegnerstapel prüfen'}).click()
+  await expect(panel.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect(await get('/enemy-library')).toEqual({enemies:[]})
+  await panel.getByRole('button',{name:'Gegnerstapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('1 Gegnerprofile übernommen · 0 unverändert.')
+  const selector=page.getByLabel('Gegnervorlage',{exact:true})
+  await selector.selectOption({label:'Synthetische Wache · 4 Helden'})
+  await expect(page.getByLabel('Gegner-LP',{exact:true})).toHaveValue('18')
+  await expect(page.getByLabel('Gegner-Rüstungsklasse',{exact:true})).toHaveValue('12')
+  await selector.selectOption({label:'Synthetische Wache · 5 Helden'})
+  await expect(page.getByLabel('Gegner-LP',{exact:true})).toHaveValue('24')
+  await expect(page.getByLabel('Gegner-Rüstungsklasse',{exact:true})).toHaveValue('')
+  await page.getByText('Private Gegnerregeln',{exact:true}).click()
+  await expect(page.getByText('Nur am Spieltisch behandeln',{exact:true})).toBeVisible()
+  await page.getByLabel('Gegner-Rüstungsklasse',{exact:true}).fill('13')
+  await page.getByLabel('Initiative Gegner',{exact:true}).fill('17')
+  for(let i=0;i<3;i++)await page.getByRole('button',{name:'Held hinzufügen'}).click()
+  await page.getByRole('button',{name:'Begegnung beginnen',exact:true}).click()
+  await expect.poll(async()=>(await get('/battle')).battle?.fighters?.length).toBe(6)
+  expect((await get('/battle')).battle.fighters.find((f:{hero:boolean})=>!f.hero))
+    .toMatchObject({name:enemy.name,hp:24,armor:13,initiative:17})
+  const replay=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:archive})).json()
+  expect(replay).toMatchObject({added:0,unchanged:1,conflicts:[]})
+  const guest=await browser.newPage()
+  try{
+    const {code}=await (await api('/invite',{})).json()
+    expect((await guest.request.post(origin+'/api/player/join',{headers,data:{code,name:'Gast im Gegnertest'}})).status()).toBe(204)
+    expect((await guest.request.get(base+'/enemy-library')).status()).toBe(401)
+  }finally{await guest.close()}
+})

@@ -1,3 +1,5 @@
+import {ArchiveBatch} from './archive-batches.tsx'
+import type {EnemyReference,EnemyVariant} from '../shared/enemy-reference.ts'
 import {effectiveArmor,type BossPhase,type ConditionArmor,type HealingResult} from '../shared/combat.js'
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
@@ -37,6 +39,45 @@ function BossSetup({index,suffix}:{index:number,suffix:string}){
   </div>
 }
 
+function EnemySetup({index,library}:{index:number,library:EnemyReference[]}){
+  const suffix=index===0?'':' '+(index+1)
+  const [name,setName]=useState(''),[hp,setHp]=useState('10'),[armor,setArmor]=useState('10')
+  const [selection,setSelection]=useState('')
+  const options=library.flatMap(enemy=>enemy.variants.map(variant=>({
+    key:enemy.id+':'+(variant.partySize??'base'),enemy,variant
+  })))
+  const chosen=options.find(option=>option.key===selection)
+  function apply(key:string){
+    setSelection(key)
+    const option=options.find(row=>row.key===key)
+    if(!option)return
+    setName(option.enemy.name)
+    setHp(option.variant.hp===null?'':String(option.variant.hp))
+    setArmor(option.variant.armor===null?'':String(option.variant.armor))
+  }
+  function stats(variant:EnemyVariant){
+    return variant.partySize===null?'Grundprofil':variant.partySize+' Helden'
+  }
+  return <div className="dm-enemy-input">
+    {options.length>0&&<label>Gegnervorlage{suffix}<select value={selection} onChange={event=>apply(event.currentTarget.value)}>
+      <option value="">Manuelle Eingabe</option>
+      {options.map(option=><option key={option.key} value={option.key}>{option.enemy.name} · {stats(option.variant)}</option>)}
+    </select></label>}
+    <label>Gegnername{suffix}<input required name="enemy" maxLength={100} value={name} onChange={event=>setName(event.currentTarget.value)}/></label>
+    <NumberField label={'Initiative Gegner'+suffix} name="enemyInitiative" value={0} min={-20} max={50}/>
+    <label>Gegner-LP{suffix}<input name="hp" type="number" required min={1} max={9999} value={hp} onChange={event=>setHp(event.currentTarget.value)}/></label>
+    <label>Gegner-Rüstungsklasse{suffix}<input name="armor" type="number" required min={1} max={50} value={armor} onChange={event=>setArmor(event.currentTarget.value)}/></label>
+    {chosen&&<details><summary>Private Gegnerregeln</summary>
+      {(chosen.variant.hp===null||chosen.variant.armor===null)&&<p>Fehlende Kampfwerte vor dem Start selbst festlegen.</p>}
+      <dl>{chosen.variant.values.map(value=><div key={value.label}><dt>{value.label}</dt><dd>{value.reference}</dd></div>)}</dl>
+      {chosen.enemy.mechanics.length>0&&<ul>{chosen.enemy.mechanics.map((rule,i)=><li className="item-rule-text" key={i}>{rule}</li>)}</ul>}
+      <p>{chosen.enemy.execution}</p>
+    </details>}
+    <PortraitField name="enemyPortrait" label={'Porträt Gegner'+suffix}/>
+    <BossSetup index={index} suffix={suffix}/>
+  </div>
+}
+
 export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:Hero[], baseArmor:number, changed:()=>Promise<void>}) {
   const [battle,setBattle]=useState<Battle|null>(null)
   const [history,setHistory]=useState<Battle[]>([])
@@ -48,6 +89,19 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
   const [correctionChoice,setCorrectionChoice]=useState('')
   const [heroChoices,setHeroChoices]=useState<string[]|null>(null)
   const [enemyCount,setEnemyCount]=useState(1)
+  const [enemyTemplates,setEnemyTemplates]=useState<EnemyReference[]>([])
+  const [enemyReload,refreshEnemies]=useState(0),[enemyError,setEnemyError]=useState('')
+  const base='/api/dm/campaigns/'+encodeURIComponent(id)
+  useEffect(()=>{
+    const controller=new AbortController()
+    void fetch(base+'/enemy-library',{signal:controller.signal}).then(response=>{
+      if(!response.ok)throw Error()
+      return response.json()
+    }).then(data=>{
+      if(!controller.signal.aborted){setEnemyTemplates(data.enemies);setEnemyError('')}
+    }).catch(()=>{if(!controller.signal.aborted)setEnemyError('Gegnerbibliothek konnte nicht geladen werden.')})
+    return ()=>controller.abort()
+  },[base,enemyReload])
   const roster=heroChoices===null
     ? heroes.slice(0,2).map(h=>h.id)
     : heroChoices.filter(selected=>heroes.some(h=>h.id===selected))
@@ -149,6 +203,10 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
 
   if(!battle||!actor)return <section className="dm-battle-setup dm-panel">
     <h3>Begegnung</h3>
+    <details><summary>Gegnerbibliothek</summary>
+      <ArchiveBatch base={base} mode="enemies" onImported={()=>refreshEnemies(value=>value+1)}/>
+      {enemyError&&<p role="alert">{enemyError}</p>}
+    </details>
     <form onSubmit={submit}>
       <fieldset><legend>Helden</legend>
         <div className="dm-setup-fields">{roster.map((selected,i)=><div key={i} className="dm-fighter-input">
@@ -164,17 +222,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
         </div>
       </fieldset>
       <fieldset><legend>Gegner</legend>
-        {Array.from({length:enemyCount},(_,i)=>{
-          const suffix=i===0?'':' '+(i+1)
-          return <div key={i} className="dm-enemy-input">
-            <label>Gegnername{suffix}<input required name="enemy" maxLength={100}/></label>
-            <NumberField label={'Initiative Gegner'+suffix} name="enemyInitiative" value={0} min={-20} max={50}/>
-            <NumberField label={'Gegner-LP'+suffix} name="hp" value={10} min={1} max={9999}/>
-            <NumberField label={'Gegner-Rüstungsklasse'+suffix} name="armor" value={10} min={1} max={50}/>
-            <PortraitField name="enemyPortrait" label={'Porträt Gegner'+suffix}/>
-            <BossSetup index={i} suffix={suffix}/>
-          </div>
-        })}
+        {Array.from({length:enemyCount},(_,i)=><EnemySetup key={i} index={i} library={enemyTemplates}/>)}
         <div className="dm-roster-controls">
           <button type="button" disabled={busy||enemyCount>=12} onClick={()=>setEnemyCount(count=>count+1)}>Gegner hinzufügen</button>
           <button type="button" disabled={busy||enemyCount<=1} onClick={()=>setEnemyCount(count=>count-1)}>Letzten Gegner entfernen</button>
