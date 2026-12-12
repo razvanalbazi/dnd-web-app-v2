@@ -1,4 +1,5 @@
-import {SCENE_LIBRARY_SCHEMA_VERSION,migrateSceneLibrary,sceneLibrary} from './scene-library.ts'
+import {SCENE_MEDIA_SCHEMA_VERSION,migrateSceneMedia,sceneMediaRoutes} from './scene-media.ts'
+import {migrateSceneLibrary,sceneLibrary} from './scene-library.ts'
 import {merchantLibrary,migrateMerchants} from './merchant-batches.ts'
 import {encounterLibrary,migrateEncounterLibrary} from './encounter-library.ts'
 import {migrateEnemyPortraits,enemyPortraitRoutes} from './enemy-portraits.ts'
@@ -53,7 +54,7 @@ if(existsSync(dbPath)){
   try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
   finally{existing.close()}
 }
-if(!Number.isInteger(version)||version<0||version>SCENE_LIBRARY_SCHEMA_VERSION){
+if(!Number.isInteger(version)||version<0||version>SCENE_MEDIA_SCHEMA_VERSION){
   throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
 }
 mkdirSync(dir,{recursive:true,mode:0o700})
@@ -123,6 +124,8 @@ migrateEnemyPortraits(db)
 migrateEncounterLibrary(db)
 migrateMerchants(db)
 migrateSceneLibrary(db)
+migrateSceneMedia(db)
+sceneMediaRoutes(app,db)
 sceneLibrary(app,db)
 merchantLibrary(app,db)
 encounterLibrary(app,db)

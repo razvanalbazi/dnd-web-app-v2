@@ -1365,15 +1365,17 @@ test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',as
 })
 
 test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beamer',async({page,browser})=>{
-  const hash=(value:string)=>createHash('sha256').update(value).digest('hex')
+  const hash=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex')
+  const image=await sharp({create:{width:800,height:450,channels:3,background:'#345675'}}).webp().toBuffer()
+  const wrongDimensions=await sharp({create:{width:10,height:10,channels:3,background:'#492226'}}).webp().toBuffer()
   const rows=[
     {id:'Test-Karte',title:'Private Testbrücke',region:'Testbezirk',order:2,mode:'map',
-      image:hash('Test-Bild'),thumbnail:hash('Test-Miniatur'),animationGround:hash('Test-Untergrund'),
+      image:hash(image),thumbnail:hash('Test-Miniatur'),animationGround:hash('Test-Untergrund'),
       width:800,height:450,imageHasGrid:true,gridClip:'Manueller Rasterausschnitt',
       grid:{columns:12,rows:7,cellWidthPixels:66,cellHeightPixels:64.25,origin:'oben links',kind:'orthogonal',coordinates:'Zellen'},
       motion:[{kind:'Testwasser',areas:[[[1,2],[4,2],[4,8]],{paths:[[1,2]],width:4}],strength:0.65,asset:hash('Ebene')}]},
     {id:'Test-Landschaft',title:'Privater Testhimmel',region:'Testbezirk',order:1,mode:'atmosphere',
-      image:hash('Test-Himmel'),thumbnail:hash('Test-Himmel-Miniatur'),animationGround:null,width:800,height:450,imageHasGrid:false,
+      image:hash(wrongDimensions),thumbnail:hash('Test-Himmel-Miniatur'),animationGround:null,width:800,height:450,imageHasGrid:false,
       grid:{columns:0,rows:0,cellWidthPixels:0,cellHeightPixels:0,origin:'oben links',kind:'Aus',coordinates:'Aus'},
       gridClip:null,motion:[]}
   ]
@@ -1382,6 +1384,11 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     const manifest={format:'spieltisch-scene-library',version:1,files:{'scenes.json':{bytes:data.length,
       sha256:createHash('sha256').update(data).digest('hex')}}}
     return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'scenes.json',bytes:data}])
+  }
+  function imagePack(bytes:Buffer,sha=hash(bytes)){
+    const file='images/'+sha+'.webp'
+    const manifest={format:'spieltisch-scene-image',version:1,entries:[{id:sha,file,sha256:sha,bytes:bytes.length}]}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:file,bytes}])
   }
   await page.goto('/dm')
   await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
@@ -1419,12 +1426,33 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     await expect(page.getByText('Bewegungsebenen: Testwasser',{exact:true})).toBeVisible()
     expect(await (await page.request.get(base+'/scene-library')).json()).toEqual({scenes:[rows[1],rows[0]]})
     expect(await (await page.request.get(origin+'/api/dm/campaigns/'+other.id+'/scene-library')).json()).toEqual({scenes:[]})
+    const asset=base+'/scene-media/'+hash(image),images=base+'/scene-image-archives'
+    const file=imagePack(image)
+    const preview=(data:Buffer)=>page.request.post(images+'/preview',{headers:zipHeaders,data})
+    expect((await preview(imagePack(image,'c'.repeat(64)))).status()).toBe(400)
+    expect(await (await preview(imagePack(wrongDimensions))).json()).toMatchObject({added:0,conflicts:[hash(wrongDimensions)]})
+    expect((await page.request.post(images+'/import',{headers:zipHeaders,data:file})).status()).toBe(409)
+    const pictures=page.getByRole('region',{name:'Szenenbilder'})
+    await pictures.getByLabel('Szenenbildpaket ZIP').setInputFiles({name:'szenenbilder.zip',mimeType:'application/zip',buffer:file})
+    await pictures.getByRole('button',{name:'Szenenbilder prüfen'}).click()
+    await expect(pictures.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+    expect((await page.request.get(asset)).status()).toBe(404)
+    await pictures.getByRole('button',{name:'Szenenbilder übernehmen'}).click()
+    await expect(pictures.getByRole('status')).toContainText('1 Bilder übernommen')
+    await expect.poll(()=>page.getByRole('img',{name:'Vorschau zu Private Testbrücke',exact:true})
+      .evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(800)
+    const native=await page.request.get(asset)
+    expect(await native.body()).toEqual(image)
+    expect(native.headers()['cache-control']).toBe('private, no-store')
+    expect((await page.request.get(origin+'/api/dm/campaigns/'+other.id+'/scene-media/'+hash(image))).status()).toBe(404)
+    expect((await display.request.get(asset)).status()).toBe(401)
     expect(await (await page.request.get(projection)).json()).toEqual(before)
     await expect(display.getByLabel('Schwarzbild')).toBeVisible()
     expect((await display.request.get(base+'/scene-library')).status()).toBe(401)
     const {code}=await (await page.request.post(base+'/invite',{headers,data:{}})).json()
     expect((await player.request.post(origin+'/api/player/join',{headers,data:{code,name:'Testgast'}})).status()).toBe(204)
     expect((await player.request.get(base+'/scene-library')).status()).toBe(401)
+    expect((await player.request.get(asset)).status()).toBe(401)
     const reordered=pack([{...rows[0],motion:[{...rows[0].motion[0],areas:[[[1,2],[4,2],[4,8]],{width:4,paths:[[1,2]]}]}]},rows[1]])
     const again=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:reordered})).json()
     expect(again).toMatchObject({added:0,unchanged:2,conflicts:[]})

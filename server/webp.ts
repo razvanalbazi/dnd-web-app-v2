@@ -5,7 +5,7 @@ import {maxPortraitBytes} from './png.ts'
 const imageChunks=new Set(['VP8 ','VP8L'])
 const allowedChunks=new Set(['VP8X','ICCP','ALPH',...imageChunks])
 
-export async function artworkWebp(input:Buffer,maxPixels:number,remainingMs:number){
+export async function artworkWebp(input:Buffer,maxPixels:number,remainingMs:number,maxImagePixels=2_097_152){
   const invalid=()=>{throw Error('Ungültiges oder nicht unterstütztes WebP.')}
   if(input.length<25||input.length>maxPortraitBytes||input.toString('latin1',0,4)!=='RIFF'||
     input.readUInt32LE(4)!==input.length-8||input.toString('latin1',8,12)!=='WEBP')return invalid()
@@ -25,11 +25,11 @@ export async function artworkWebp(input:Buffer,maxPixels:number,remainingMs:numb
     offset=end+(size%2)
   }
   if(!hasImage||offset!==input.length)return invalid()
-  return decodeNativeImage(input,'webp',maxPixels,remainingMs)
+  return decodeNativeImage(input,'webp',maxPixels,remainingMs,maxImagePixels)
 }
 
-export async function decodeNativeImage(input:Buffer,format:'webp'|'jpeg',maxPixels:number,remainingMs:number){
-  const limitInputPixels=Math.min(2_097_152,maxPixels)
+export async function decodeNativeImage(input:Buffer,format:'webp'|'jpeg',maxPixels:number,remainingMs:number,maxImagePixels=2_097_152){
+  const limitInputPixels=Math.min(maxImagePixels,maxPixels)
   if(limitInputPixels<1||remainingMs<=0)throw Error('Bildbudget überschritten.')
   const dimensions=await new Promise<{width:number,height:number}>((resolve,reject)=>{
     const processFile=fileURLToPath(new URL('./webp-decoder.ts',import.meta.url))

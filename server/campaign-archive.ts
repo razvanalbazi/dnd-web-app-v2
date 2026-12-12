@@ -1,4 +1,5 @@
 import {sceneImportBatch,SceneLibraryCapacity} from './scene-library.ts'
+import {MAX_SCENE_IMAGE_PIXELS,SceneMediaCapacity,sceneMediaBatch} from './scene-media.ts'
 import {readSceneTemplates} from '../shared/scene-template.ts'
 import {merchantImportBatch} from './merchant-batches.ts'
 import {readMerchantTemplates} from '../shared/merchant-template.ts'
@@ -39,8 +40,9 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-type ArchiveContents='scenes.json'|'merchants.json'|'encounters.json'|'enemies.json'|'npcs.json'|'classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'|'enemy-portrait'
+type ArchiveContents='scenes.json'|'merchants.json'|'encounters.json'|'enemies.json'|'npcs.json'|'classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'|'enemy-portrait'|'scene-image'
 const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp)$/
+const sceneImageFilename=/^images\/[a-f0-9]{64}\.webp$/
 const portraitFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp|jpeg)$/
 function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
   const budget=filename==='blueprint.json'||filename==='classes.json'||(filename==='npcs.json'||filename==='enemies.json'||filename==='encounters.json'||filename==='merchants.json'||filename==='scenes.json')?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
@@ -49,7 +51,7 @@ function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
   const offset=zip.readUInt32LE(end+16),bytes=zip.readUInt32LE(end+12)
   const count=zip.readUInt16LE(end+10)
-  const artwork=filename==='item-artwork'||filename==='portrait-library'||filename==='enemy-portrait'
+  const artwork=filename==='item-artwork'||filename==='portrait-library'||filename==='enemy-portrait'||filename==='scene-image'
   requireValid(artwork?count>=2&&count<=MAX_ITEM_ARTWORK_FILES+1:count===2,
     artwork?'Ein Bildpaket braucht 1 bis 32 Bilddateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
   requireValid(zip.readUInt32LE(end+4)===0&&zip.readUInt16LE(end+8)===count&&offset+bytes===end)
@@ -64,7 +66,7 @@ function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:
     const mode=(zip.readUInt32LE(cursor+38)>>>16)&0xf000
     requireValid((mode===0||mode===0x8000)&&!(zip.readUInt32LE(cursor+38)&0x10),'Nur reguläre Dateien sind zulässig.')
     const name=zip.toString('latin1',cursor+46,next)
-    const limit=artwork?(name==='manifest.json'?64*1024:(filename==='portrait-library'?portraitFilename:artworkFilename).exec(name)?.[0]===name?maxPortraitBytes:0):limits.get(name)??0
+    const limit=artwork?(name==='manifest.json'?64*1024:(filename==='portrait-library'?portraitFilename:filename==='scene-image'?sceneImageFilename:artworkFilename).exec(name)?.[0]===name?maxPortraitBytes:0):limits.get(name)??0
     requireValid(limit&&!names.has(name)&&(artwork||name===filename||name==='manifest.json'),'Dateiname, Dateityp oder doppelter ZIP-Eintrag unzulässig.')
     names.add(name)
     const flags=zip.readUInt16LE(cursor+8),method=zip.readUInt16LE(cursor+10)
@@ -150,9 +152,9 @@ function readPortraitArchive(zip:Buffer):ImportedPortrait{
   catch{throw new InvalidArchive('Porträt-PNG nicht lesbar oder nicht unterstützt. Verwende nicht-interlaced 8-Bit-RGB/RGBA bis 5 MiB, höchstens 2048 Pixel pro Achse und insgesamt 2.097.152 Pixel. Als Zusatzdaten sind nur pHYs-Auflösungsangaben erlaubt. sRGB und gAMA werden nicht unterstützt.')}
 }
 
-async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'|'enemy-portrait'){
+async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'|'enemy-portrait'|'scene-image'){
   const files=readZip(zip,kind)
-  const targetKey=kind==='item-artwork'?'itemId':kind==='enemy-portrait'?'enemyId':'classId'
+  const targetKey=kind==='item-artwork'?'itemId':kind==='enemy-portrait'?'enemyId':kind==='scene-image'?'id':'classId'
   let manifest:unknown
   try{manifest=parseUniqueJson(utf8.decode(files.get('manifest.json')!))}
   catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
@@ -162,11 +164,13 @@ async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'|
   const sourceIds=new Set<string>(),itemIds=new Set<string>(),names=new Set<string>()
   const entries:{id:string,target:string,sha256:string,replaceSha256?:string,data:Buffer,mime:NonNullable<ImportedPortrait['mime']>}[]=[]
   for(const entry of manifest.entries as unknown[]){
-    const keys=['id',targetKey,'file','bytes','sha256']
+    const keys=['id',...(targetKey==='id'?[]:[targetKey]),'file','bytes','sha256']
     if(kind==='item-artwork'&&entry&&typeof entry==='object'&&Object.hasOwn(entry,'replaceSha256'))keys.push('replaceSha256')
     requireValid(record(entry,keys)&&sourceItemId(entry.id)&&sourceItemId(entry[targetKey])&&
       typeof entry.file==='string'&&typeof entry.sha256==='string'&&sha256.test(entry.sha256)&&
       !sourceIds.has(entry.id)&&!(kind!=='portrait-library'&&itemIds.has(String(entry[targetKey])))&&!names.has(entry.file),'Bildverweise müssen eindeutig sein.')
+    requireValid(kind!=='scene-image'||(entry.id===entry.sha256&&entry.file==='images/'+entry.sha256+'.webp'),
+      'Szenenbilder benötigen eine unveränderliche SHA-256-Kennung.')
     const replaceSha256=entry.replaceSha256
     requireValid(replaceSha256===undefined||(typeof replaceSha256==='string'&&sha256.test(replaceSha256)),'Ungültiger Hash des zu ersetzenden Bildes.')
     const data=files.get(entry.file)
@@ -181,11 +185,12 @@ async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'|
   for(const {data,...entry} of entries){
     try{
       const remainingMs=deadline-Date.now()
-      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels,remainingMs):
+      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels,remainingMs,kind==='scene-image'?MAX_SCENE_IMAGE_PIXELS:undefined):
         entry.mime==='image/jpeg'?await portraitJpeg(data,remainingPixels,remainingMs):portraitPng(data,remainingPixels)
       remainingPixels-=image.width*image.height
       images.push({...entry,...image})
-    }catch{throw new InvalidArchive('Nicht unterstütztes Bild oder Zeit-/Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
+    }catch{throw new InvalidArchive('Nicht unterstütztes Bild oder Zeit-/Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis '+
+      (kind==='scene-image'?'3.145.728':'2.097.152')+' und zusammen bis 8.388.608 Pixel.')}
   }
   return images
 }
@@ -276,7 +281,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
       })
     }
     let artworkBusy=false
-    for(const kind of ['item-artwork','portrait-library','enemy-portrait'] as const)for(const confirm of [false,true]){
+    for(const kind of ['item-artwork','portrait-library','enemy-portrait','scene-image'] as const)for(const confirm of [false,true]){
       const path='/api/dm/campaigns/:campaign/'+kind+'-archives/'+(confirm?'import':'preview')
       scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},async (req,res)=>{
         if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
@@ -296,7 +301,8 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
             return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
           }
           let result:ReturnType<typeof itemArtworkBatch>
-          if(kind==='portrait-library'){
+          if(kind==='scene-image')result=sceneMediaBatch(db,campaign,pictures,confirm)
+          else if(kind==='portrait-library'){
             result=portraitBatch(db,campaign,pictures.map(({target,id,sha256,...picture})=>
               ({...picture,classId:target,sourceId:id,sourceHash:sha256})),confirm)
           }else{
@@ -312,7 +318,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Fehlende oder abweichende Medienverweise. Es wurde kein Bild übernommen.'})
           return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
-          if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+          if(error instanceof InvalidArchive||error instanceof SceneMediaCapacity)return res.code(400).send({error:error.message})
           throw error
         }finally{artworkBusy=false}
       })

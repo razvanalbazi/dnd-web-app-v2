@@ -4,7 +4,7 @@ import {maxPortraitBytes} from './png.ts'
 try{
   const limitInputPixels=Number(process.argv[2]),format=process.argv[3]
   if(format!=='webp'&&format!=='jpeg')throw Error()
-  if(!Number.isSafeInteger(limitInputPixels)||limitInputPixels<1||limitInputPixels>2_097_152)throw Error()
+  if(!Number.isSafeInteger(limitInputPixels)||limitInputPixels<1||limitInputPixels>(format==='webp'?3_145_728:2_097_152))throw Error()
   const chunks:Buffer[]=[]
   let bytes=0
   for await(const chunk of process.stdin){
