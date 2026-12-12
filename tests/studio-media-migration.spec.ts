@@ -1,0 +1,57 @@
+import {expect,test} from '@playwright/test'
+import {once} from 'node:events'
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {DatabaseSync} from 'node:sqlite'
+import {caseDir,startTestServer} from './test-environment.ts'
+
+test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem bestehenden Auth-Schema 31',async({playwright})=>{
+  const dir=caseDir(),port=43198,origin='http://127.0.0.1:'+port,headers={origin}
+  const scope='media-migration'
+  let child=await startTestServer(dir,port,undefined,scope)
+  const request=await playwright.request.newContext({baseURL:origin})
+  async function stop(){
+    if(child.exitCode!==null||child.signalCode!==null)return
+    const exited=once(child,'exit');child.kill();await exited
+  }
+  async function login(){
+    expect((await request.post('/api/login',{headers,data:{key:readFileSync(join(dir,'dm-key'),'utf8')}})).status()).toBe(204)
+  }
+  const databasePath=join(dir,'spieltisch.sqlite')
+  try{
+    await login()
+    const {id}=await(await request.post('/api/dm/campaigns',{headers,data:{name:'Migrationsprobe für Medien'}})).json()
+    await stop()
+    // Synthetic baseline of the released media schema before personal login.
+    let db=new DatabaseSync(databasePath)
+    try{
+      db.prepare('INSERT INTO blueprint_class_sources(campaign,source_id,content) VALUES (?,?,?)')
+        .run(id,'Klasse-Migration',JSON.stringify({name:'Synthetische Klasse'}))
+      db.prepare("INSERT INTO campaign_media VALUES(?,?,?,?,?,'portrait',1,1,?)")
+        .run(id,'synthetisches-asset','Quelle-Migration','Klasse-Migration','synthetischer-hash',Buffer.from([1,2,3]))
+      db.exec('DROP TABLE dm_devices; DROP TABLE dm_credential; DROP TABLE dm_attempts; PRAGMA user_version=30;')
+    }finally{db.close()}
+    child=await startTestServer(dir,port,undefined,scope)
+    expect(await (await request.get('/api/dm/campaigns/'+id+'/portraits')).json()).toEqual({
+      portraits:[{id:'synthetisches-asset',sourceId:'Quelle-Migration',className:'Synthetische Klasse'}]
+    })
+    expect((await request.post('/api/dm/credential',{headers,data:{secret:'024681'}})).status()).toBe(204)
+    await stop()
+    // Synthetic Auth-only schema 31 from the independent Login branch.
+    db=new DatabaseSync(databasePath)
+    try{
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(31)
+      db.exec('DROP TABLE character_portraits; DROP TABLE campaign_media;')
+    }finally{db.close()}
+    child=await startTestServer(dir,port,undefined,scope)
+    expect((await request.get('/api/dm')).status()).toBe(200)
+    expect(await (await request.get('/api/dm/campaigns/'+id+'/portraits')).json()).toEqual({portraits:[]})
+    expect((await request.post('/api/login',{headers,data:{key:'024681'}})).status()).toBe(204)
+    const verify=new DatabaseSync(databasePath,{readOnly:true})
+    try{
+      expect(verify.prepare('PRAGMA user_version').get()?.user_version).toBe(31)
+      expect(verify.prepare('SELECT count(*) AS total FROM blueprint_class_sources').get()?.total).toBe(1)
+      expect(verify.prepare('SELECT count(*) AS total FROM dm_credential').get()?.total).toBe(1)
+    }finally{verify.close()}
+  }finally{await stop();await request.dispose()}
+})

@@ -2,11 +2,28 @@
 
 Lokaler Spieltisch für physische Würfel und Miniaturen. Das DM Studio, der Player Companion und das Battlefield Display teilen einen Fastify-Server. Das DM Studio ist durch eine persönliche Sitzung geschützt. Im Content Studio lassen sich Kampagnen und Charaktere erstellen und bearbeiten. Ein Einladungslink gilt einmalig für eine Stunde. Nach dem Beitritt aktualisiert der DM die Teilnehmerliste und weist eine Figur zu. Im Player Companion lädt „Charakter aktualisieren“ die eigenen Werte. Die Spielersitzung gilt einen Tag und kann vom DM widerrufen werden. Die implementierten Abschnitte und offenen Geräteprüfungen stehen in docs/ROADMAP.md.
 
-## Auf dem Mac starten
+## Persönliches DM Studio auf dem Mac
 
-Node.js 24 verwenden. Im Repository einmal `npm ci` ausführen, danach `npm start`. Der Befehl baut das React-Frontend und startet den Server unter http://127.0.0.1:43171. Die Startseite führt zu allen drei Ansichten. Strg+C beendet den Server.
+Node.js 24 verwenden und im sauberen Checkout einmal `npm ci` ausführen. Den vollständig geprüften Commit vorbereiten und das Studio starten:
 
-Beim ersten Start erzeugt der Server in `.data/` seine SQLite-Datenbank und einen privaten DM-Schlüssel. Auf dem Mac kopiert `pbcopy < .data/dm-key` den Schlüssel für die Anmeldung im DM Studio. Die Sitzung läuft nach acht Stunden ab. Abmelden widerruft sie sofort. Die Vorschau ist an die Loopback-Adresse gebunden.
+```sh
+npm run studio:prepare -- <vollständige geprüfte Commit-SHA>
+npm run studio
+```
+
+Das Studio läuft im Vordergrund unter **http://127.0.0.1:43218/dm**. Strg+C beendet es. Spielstände, Schlüssel und Sitzungen liegen standardmäßig in `~/Library/Application Support/Spieltisch DM Studio`, außerhalb des Checkouts. `STUDIO_DATA_DIR` erlaubt die explizite Wahl eines anderen absoluten, geschützten Verzeichnisses. Ein anderer Ordner startet eine eigene Instanz. Beim Update erst den geprüften Commit mit `studio:prepare` bauen, danach das laufende Studio manuell beenden und mit `npm run studio` starten. Vor dem ersten Start eines anderen Builds mit vorhandenem Spielstand legt das Studio einen konsistenten lokalen DB-Checkpoint in `checkpoints/` an. Diese privaten Checkpoints können aktive Zugänge enthalten und bleiben auf dem Mac. Ein unterbrochener Prozess kann `studio-running` hinterlassen. Die dort gespeicherte PID prüfen und die Datei erst nach Bestätigung eines beendeten Prozesses entfernen.
+
+Beim Erststart den lokalen Schlüssel aus `dm-key` verwenden, etwa mit `pbcopy < "$HOME/Library/Application Support/Spieltisch DM Studio/dm-key"`. Im angemeldeten Studio unter **DM-Zugang und gespeicherte Geräte** eine PIN ab sechs Ziffern (auch mit führenden Nullen) oder ein Passwort ab 14 Zeichen setzen. Bei der Einrichtung wird der alte Erststartschlüssel rotiert. Der Server akzeptiert danach nur den persönlichen Zugang. Ältere Builds können den Spielstand mit dem neuen Schema nicht starten. Änderungen erfordern den aktuellen Zugang und widerrufen andere DM-Sitzungen. Falsche Eingaben begrenzt der Server pro Verbindungsadresse und pro Instanz in SQLite. Wird die PIN vergessen, das Studio beenden und lokal ausführen:
+
+```sh
+npm run studio:recover -- "$HOME/Library/Application Support/Spieltisch DM Studio" --reset-dm-access
+```
+
+Der Wiederzugang rotiert den Erststartschlüssel und widerruft alle DM-Sitzungen. Danach mit dem neuen Schlüssel anmelden und einen neuen persönlichen Zugang setzen. Der Spielstand bleibt erhalten.
+
+**Angemeldet bleiben** ist standardmäßig aus. Ohne Auswahl endet die Sitzung mit dem Browser, serverseitig spätestens nach acht Stunden. Auf einem vertrauenswürdigen Gerät kann sie für bis zu 30 Tage gespeichert und im gleichen Browserprofil nach Neustarts wiederverwendet werden. Explizites Abmelden oder der Widerruf unter **Gespeicherte Geräte** beendet sie serverseitig. Das Studio gibt dem DM-Cookie einen eigenen Namen pro Datenverzeichnis. Cookies sind an den Host und das Browserprofil gebunden. Unterschiedliche Ports allein trennen Cookies nicht. Für manuelle Tests ein anderes Browserprofil verwenden, insbesondere für Spieler und Beamer.
+
+`npm start` bleibt die Entwicklungsinstanz auf Port 43171 mit `.data/` als Standard. `npm test` verwendet eine temporäre DB. Persönliche Datenordner niemals an die Testumgebung übergeben.
 
 ## Die Fähre am Nebelwehr spielen
 
@@ -22,11 +39,11 @@ Mit PORT und DATA_DIR lassen sich Port und Datenverzeichnis für eine separate l
 
 ## Sicherung und Wiederherstellung
 
-Bei laufendem Server erstellt `npm run backup -- .data ~/spieltisch-sicherung.sqlite` einen konsistenten SQLite-Snapshot. `npm run restore -- ~/spieltisch-sicherung.sqlite ~/spieltisch-wiederhergestellt` prüft ihn und stellt ihn in einem neuen Verzeichnis her. Beide Ziele müssen neu sein. Anschließend startet `DATA_DIR=~/spieltisch-wiederhergestellt PORT=43174 npm start` eine separate Instanz. Beim ersten Start entsteht dort ein neuer DM-Schlüssel. DM-Sitzungen müssen sich erneut anmelden. Alle alten Sitzungsschlüssel und Einladungen verfallen. Charakterzuordnungen bleiben erhalten. Im DM Studio für wiederhergestellte Teilnehmer einen neuen Zugang erstellen und den Beamer erneut verbinden. Die Sicherung enthält private Kampagnen- und Zugangsdaten und gehört in einen geschützten Ordner.
+Bei laufendem Studio erstellt `npm run backup -- "$HOME/Library/Application Support/Spieltisch DM Studio" ~/spieltisch-sicherung.sqlite` eine konsistente, portable Sicherung. `npm run restore -- ~/spieltisch-sicherung.sqlite ~/spieltisch-wiederhergestellt` prüft sie und stellt sie in einem neuen Verzeichnis her. Beide Ziele müssen neu sein. Portable Sicherung und Restore entfernen DM-Verifier, Sitzungen und Einladungen aller Rollen. Charakterzuordnungen bleiben erhalten. Im neuen Datenordner erzeugt der erste Start einen neuen Erststartschlüssel. Für eine getrennte Vorschau `STUDIO_DATA_DIR` absolut setzen und einen separaten `STUDIO_PORT` wählen. Dann den geprüften Build für genau diesen Pfad vorbereiten und starten. Wiederhergestellte Teilnehmer und den Beamer neu verbinden. Die Datenbank bleibt wegen der Kampagneninhalte privat.
 
 ## Spielabend im privaten WLAN
 
-Für ein separates Gerät braucht der Mac eine private IPv4-Adresse und ein auf allen Geräten bereits vertrauenswürdiges TLS-Zertifikat mit dieser Adresse im Subject Alternative Name. Zum Beispiel startet `TABLE_HOST=192.168.1.20 TABLE_TLS_CERT=/pfad/zertifikat.pem TABLE_TLS_KEY=/pfad/schluessel.pem npm start` den Tisch unter `https://192.168.1.20:43171`. IP und Pfade durch die eigenen Werte ersetzen. Der Server setzt im TLS-Betrieb sichere Sitzungscookies. Ohne diese Optionen startet die Vorschau ausschließlich auf dem Mac.
+Die iPad-Geräteabnahme ist offen. Für ein separates Gerät braucht der Mac eine private IPv4-Adresse und ein auf allen Geräten bereits vertrauenswürdiges TLS-Zertifikat mit dieser Adresse im Subject Alternative Name. Zum Beispiel startet `TABLE_HOST=192.168.1.20 TABLE_TLS_CERT=/pfad/zertifikat.pem TABLE_TLS_KEY=/pfad/schluessel.pem npm start` den Tisch unter `https://192.168.1.20:43171`. IP und Pfade durch die eigenen Werte ersetzen. Der Server setzt im TLS-Betrieb sichere Sitzungscookies. Der normale Befehl npm run studio erzwingt Loopback unabhängig von geerbten LAN-Einstellungen.
 
 Im DM Studio eine Kampagne öffnen, Charaktere anlegen und jedem Spieler einen eigenen Einladungslink geben. Unter Projektion den Beamerlink öffnen, Vollbild wählen und die Rasterweite anhand eines Lineals am Tisch einstellen. Titel zuerst als privaten Entwurf speichern und erst dann freigeben. Unter Begegnung zwei Helden wählen, physische Initiative eintragen und den Gegner anlegen. Angriff, Schaden und Zugwechsel werden einzeln bestätigt. Die Charakterwerte der Spieler aktualisieren sich während des Spielabends automatisch.
 
