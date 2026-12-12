@@ -73,9 +73,14 @@ export function projection(app:FastifyInstance,db:DatabaseSync,validSession:(coo
     if(typeof body.title!=='string'||!body.title.trim()||body.title.length>100)return res.code(400).send()
     if(!db.prepare(`UPDATE scenes SET ${column}=? WHERE campaign=? AND mode=?`).run(body.title.trim(),id,mode).changes)return res.code(409).send()
     return res.code(204).send()
+   case 'stage-encounter-map':
    case 'stage-map':{
     if(!sourceItemId(body.source))return res.code(400).send()
-    const result=await prepareCatalogueMap(db,id,body.source,()=>validSession(req.headers.cookie))
+    const mapSource=body.action==='stage-map'?body.source:db.prepare(
+      "SELECT json_extract(content,'$.mapSource') AS source FROM encounter_import_sources WHERE campaign=? AND source_id=?"
+    ).get(id,body.source)?.source
+    if(!sourceItemId(mapSource))return res.code(409).send()
+    const result=await prepareCatalogueMap(db,id,mapSource,()=>validSession(req.headers.cookie))
     if(result==='prepared')return res.code(204).send()
     if(result==='forbidden')return res.code(401).send()
     if(result==='busy')return res.code(429).send()
@@ -135,7 +140,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync,validSession:(coo
      const current=db.prepare("SELECT grid,black,published_mode,projection_revision FROM scenes WHERE campaign=? AND mode='map'").get(id)
      const sources=catalogueMapSources(db,id)
      const hasCatalogue=sources.draft!==null||sources.live!==null
-     const visible=current?.black===0&&current.published_mode==='map'
+     const visible=current?.black===0&&current.published_mode==='map'&&!db.prepare('SELECT 1 FROM display_handouts WHERE campaign=?').get(id)
      if(!current||(body.expectedGrid!==undefined&&current.grid!==body.expectedGrid)||
        (hasCatalogue&&(!visible||!sources.live||sources.draft!==sources.live||body.source!==sources.live||
          body.expectedRevision!==current.projection_revision))){

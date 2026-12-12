@@ -94,6 +94,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
   const [history,setHistory]=useState<Battle[]>([])
   const [ready,setReady]=useState(false)
   const [busy,setBusy]=useState(false)
+  const [mapBusy,setMapBusy]=useState(false),[mapStatus,setMapStatus]=useState('')
   const [status,setStatus]=useState('')
   const [syncError,setSyncError]=useState('')
   const [choice,setChoice]=useState('')
@@ -142,6 +143,18 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
     })
     if(keys.length!==variant.roster.reduce((sum,row)=>sum+row.count,0))return
     setSlots(keys);setEnemyCount(keys.length);setPrepared({entry,variant});reviseSetup(value=>value+1)
+  }
+  async function prepareMap(source:string){
+    setMapBusy(true);setMapStatus('')
+    try{
+      const response=await fetch(base+'/projection',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'stage-encounter-map',source})})
+      if(response.status===409){setMapStatus('Die Karte fehlt in der Szenenbibliothek oder der Entwurf wurde inzwischen geändert.');return}
+      if(!response.ok)throw Error()
+      window.dispatchEvent(new CustomEvent('spieltisch:projection-draft',{detail:{campaign:id}}))
+      setMapStatus('Begegnungskarte als privater Entwurf vorbereitet.')
+    }catch{setMapStatus('Die Begegnungskarte konnte nicht vorbereitet werden.')}
+    finally{setMapBusy(false)}
   }
   const revision=useRef(-1)
   const url='/api/dm/campaigns/'+id+'/battle'
@@ -246,6 +259,8 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
     <ol>{h.log.map((entry,i)=><li key={i}>{entry}</li>)}</ol>
   </details>)
 
+  const currentPreset=presets.find(entry=>entry.id===presetKey)
+  const activePreset=presets.find(entry=>entry.id===battle?.encounter?.sourceId)
   if(!battle||!actor)return <section className="dm-battle-setup dm-panel">
     <h3>Begegnung</h3>
     <details><summary>Begegnungsbibliothek</summary>
@@ -253,10 +268,13 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
       {presetError&&<p role="alert">{presetError}</p>}
       <label>Begegnungsvorlage<select value={presetKey} onChange={event=>setPresetKey(event.currentTarget.value)}>
         <option value="">Vorlage auswählen</option>
-        {presets.filter(entry=>entry.variants.some(variant=>variant.partySize===roster.length)).map(entry=>
+        {presets.map(entry=>
           <option key={entry.id} value={entry.id}>{entry.name} · {entry.id}</option>)}
       </select></label>
-      <button type="button" disabled={busy||!presetKey||!enemyTemplates.length} onClick={prepare}>Variante für {roster.length} Helden übernehmen</button>
+      <button type="button" disabled={busy||!currentPreset?.variants.some(variant=>variant.partySize===roster.length)||!enemyTemplates.length}
+        onClick={prepare}>Variante für {roster.length} Helden übernehmen</button>
+      {currentPreset?.mapSource&&<button type="button" disabled={mapBusy} onClick={()=>void prepareMap(currentPreset.id)}>Begegnungskarte vorbereiten</button>}
+      {mapStatus&&<p role="status">{mapStatus}</p>}
     </details>
     <details><summary>Gegnerbibliothek</summary>
       <ArchiveBatch base={base} mode="enemies" onImported={()=>refreshEnemies(value=>value+1)}/>
@@ -317,6 +335,11 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
           <button value="object-hp" disabled={busy}>Objekt-LP speichern</button>
         </form>)}
       </section>:null}
+      {activePreset?.mapSource&&<details className="dm-history">
+        <summary>Begegnungskarte</summary>
+        <button type="button" disabled={mapBusy} onClick={()=>void prepareMap(activePreset.id)}>Begegnungskarte vorbereiten</button>
+        {mapStatus&&<p role="status">{mapStatus}</p>}
+      </details>}
       <section className="dm-panel dm-initiative">
         <div className="dm-panel-heading"><h3>Initiative</h3><span>Runde {battle.round}</span></div>
         <ul>{battle.fighters.map((fighter,i)=>{

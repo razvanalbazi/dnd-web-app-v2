@@ -1269,6 +1269,23 @@ test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',as
   const enemies=pack('enemy','enemies',enemy)
   const ticket=(await (await page.request.post(base+'/enemy-archives/preview',{headers:zipHeaders,data:enemies})).json()).ticket
   expect((await page.request.post(base+'/enemy-archives/import',{headers:{...zipHeaders,'x-archive-ticket':ticket},data:enemies})).status()).toBe(200)
+  const mapImage=await sharp({create:{width:24,height:16,channels:3,background:'#345675'}}).webp().toBuffer()
+  const mapHash=createHash('sha256').update(mapImage).digest('hex')
+  const mapItem={id:encounter.mapSource,title:'Taktischer Testplan',region:'Testbezirk',order:1,mode:'map',
+    image:mapHash,thumbnail:mapHash,animationGround:null,width:24,height:16,imageHasGrid:false,
+    grid:{columns:4,rows:4,cellWidthPixels:6,cellHeightPixels:4,origin:'oben links',kind:'orthogonal',coordinates:'Zellen'},
+    gridClip:null,motion:[]}
+  const mapFile='images/'+mapHash+'.webp'
+  const mapManifest={format:'spieltisch-scene-image',version:1,entries:[{id:mapHash,file:mapFile,sha256:mapHash,bytes:mapImage.length}]}
+  for(const [kind,data] of [
+    ['scene',pack('scene','scenes',mapItem)],
+    ['scene-image',zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(mapManifest))},{name:mapFile,bytes:mapImage}])]
+  ] as const){
+    const endpoint=base+'/'+kind+'-archives'
+    const plan=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data})).json()
+    expect(plan).toMatchObject({added:1,ticket:expect.any(String)})
+    expect((await page.request.post(endpoint+'/import',{headers:{...zipHeaders,'x-archive-ticket':plan.ticket},data})).status()).toBe(200)
+  }
   for(let i=1;i<=5;i++)expect((await api('/characters',{name:'Testfigur '+i,hp:10})).status()).toBe(204)
   await page.reload()
   await page.getByRole('button',{name,exact:true}).click()
@@ -1281,6 +1298,11 @@ test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',as
   await expect(panel.getByRole('status')).toContainText('1 Begegnungen übernommen')
   for(let i=0;i<3;i++)await page.getByRole('button',{name:'Held hinzufügen'}).click()
   await page.getByRole('combobox',{name:'Begegnungsvorlage',exact:true}).selectOption(encounter.id)
+  const setupMap=page.getByRole('button',{name:'Begegnungskarte vorbereiten',exact:true})
+  await setupMap.click()
+  await expect(page.getByText('Begegnungskarte als privater Entwurf vorbereitet.',{exact:true})).toBeVisible()
+  expect(await get('/projection')).toMatchObject({draft:mapItem.title,black:1,published:null,mapSources:{draft:mapItem.id,live:null}})
+
   await page.getByRole('button',{name:'Variante für 5 Helden übernehmen'}).click()
   await page.getByLabel('Testkristall · Auswahl bis 2').fill('1')
   await expect(page.getByLabel('Gegner-LP',{exact:true})).toHaveValue('20')
@@ -1288,6 +1310,10 @@ test('Importierte Begegnung, Kampfobjekte und Händlerlimit greifen zusammen',as
   await page.getByLabel('Initiative Gegner',{exact:true}).fill('17')
   await page.getByRole('button',{name:'Begegnung beginnen',exact:true}).click()
   await expect.poll(async()=>(await get('/battle')).battle?.fighters?.length).toBe(7)
+  await page.getByText('Begegnungskarte',{exact:true}).click()
+  await setupMap.click()
+  await expect(page.getByText('Begegnungskarte als privater Entwurf vorbereitet.',{exact:true})).toBeVisible()
+  expect(await get('/projection')).toMatchObject({draft:mapItem.title,black:1,published:null,mapSources:{draft:mapItem.id,live:null}})
   const objects=page.getByRole('region',{name:'Kampfobjekte'})
   await expect(objects.getByText('RK 12 · 6 von 6 LP')).toBeVisible()
   await objects.getByLabel('Neue LP für Testkristall 1').fill('2')
@@ -1550,6 +1576,13 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
       expect(Array.from(png.subarray(0,3))).toEqual([24,27,28])
       expect(png.includes(Buffer.from(visiblePixel))).toBe(false)
     }finally{restoredMap.close()}
+    const handout={title:'Testkarte pausiert',text:'Synthetischer Hinweis.'}
+    const saved=await (await page.request.post(base+'/handout',{headers,data:{action:'save',revision:0,...handout}})).json()
+    expect((await page.request.post(projection,{headers,data:{action:'handout',revision:saved.revision,...handout}})).status()).toBe(204)
+    const handoutState=await (await page.request.get(projection)).json()
+    expect((await page.request.post(projection,{headers,data:{action:'grid',mode:'map',grid:55,expectedGrid:50,
+      expectedRevision:handoutState.projectionRevision,source:second.id}})).status()).toBe(409)
+    await expect(display.getByRole('heading',{name:handout.title,exact:true})).toBeVisible()
 
 
   }finally{await Promise.all([display.close(),player.close()])}
