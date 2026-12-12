@@ -111,6 +111,7 @@ test('Schema 8 behält den privaten Kartenentwurf und die bestehende Beamerfreig
       INSERT INTO campaigns VALUES ('alt','Alte Furt');
       CREATE TABLE characters(id TEXT PRIMARY KEY,campaign TEXT NOT NULL REFERENCES campaigns(id),name TEXT NOT NULL,hp INTEGER NOT NULL,archetype TEXT NOT NULL DEFAULT '',level INTEGER NOT NULL DEFAULT 1);
       CREATE TABLE battles(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),state TEXT NOT NULL);
+      CREATE TABLE battle_requests(campaign TEXT NOT NULL,request TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(campaign,request));
       PRAGMA user_version=5;`)
     const fixture=Fastify()
     sheets(fixture,db)

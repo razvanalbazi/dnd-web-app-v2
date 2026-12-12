@@ -126,9 +126,12 @@ test('Eine verlorene Heilquittung bleibt nach dem Zugwechsel nur für den Auftra
   await page.goto('/dm')
   await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
   await page.getByRole('button',{name:'Anmelden'}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
   const origin=new URL(page.url()).origin,headers={origin}
   const post=(path:string,data:object)=>page.request.post(origin+path,{headers,data})
-  const {id}=await(await post('/api/dm/campaigns',{name:'Quittungsprobe'})).json()
+  const created=await post('/api/dm/campaigns',{name:'Quittungsprobe'})
+  expect(created.status()).toBe(200)
+  const {id}=await created.json()
   const prefix='/api/dm/campaigns/'+id
   const dm=(path:string,data:object)=>post(prefix+path,data)
   const detail=async()=>(await(await page.request.get(origin+prefix)).json())
