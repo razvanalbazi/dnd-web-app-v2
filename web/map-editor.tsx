@@ -19,7 +19,7 @@ async function readMap(file:File){
  }finally{image.close()}
 }
 export type Layers={asset:string|null,liveAsset:string|null,mask:number,revision:string|null}
-export function MapEditor({campaign,layers,visible,onChange}:{campaign:string,layers:Layers,visible:boolean,onChange:(next:Layers)=>void}){
+export function MapEditor({campaign,layers,visible,onChange,onManualUpload}:{campaign:string,layers:Layers,visible:boolean,onChange:(next:Layers)=>void,onManualUpload:()=>void}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('')
  const base='/api/dm/campaigns/'+campaign+'/map'
  async function sync(){
@@ -35,6 +35,7 @@ export function MapEditor({campaign,layers,visible,onChange}:{campaign:string,la
    const r=await fetch(base+'?width='+width+'&height='+height+'&expected='+(layers.asset??''),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:bytes})
    if(!r.ok){await sync();throw Error('Kartenimport wurde abgelehnt. Bitte den aktuellen Entwurf prüfen.')}
    await sync()
+   onManualUpload()
   }catch(e){setError(e instanceof Error?e.message:'Import fehlgeschlagen.')}finally{setBusy(false)}
  }
  async function change(cell:number){

@@ -1,3 +1,4 @@
+import {CATALOGUE_MAP_SCHEMA_VERSION} from './catalogue-map.ts'
 import {ATMOSPHERE_PROJECTION_SCHEMA_VERSION} from './atmosphere-projection.ts'
 import {readSceneTemplates} from '../shared/scene-template.ts'
 import {SCENE_LIBRARY_SCHEMA_VERSION,MAX_SCENE_LIBRARY_ROWS,MAX_SCENE_LIBRARY_BYTES} from './scene-library.ts'
@@ -23,7 +24,7 @@ if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert be
 const original=new DatabaseSync(input,{readOnly:true})
 async function verify(db:DatabaseSync,verifyCodec=false){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
- if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION,PLAYER_ARTWORK_SCHEMA_VERSION,PORTRAIT_LIBRARY_SCHEMA_VERSION,NPC_LIBRARY_SCHEMA_VERSION,ENEMY_LIBRARY_SCHEMA_VERSION,ENEMY_PORTRAIT_SCHEMA_VERSION,ENCOUNTER_LIBRARY_SCHEMA_VERSION,MERCHANT_LIBRARY_SCHEMA_VERSION,SCENE_LIBRARY_SCHEMA_VERSION,SCENE_MEDIA_SCHEMA_VERSION,ATMOSPHERE_PROJECTION_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
+ if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION,PLAYER_ARTWORK_SCHEMA_VERSION,PORTRAIT_LIBRARY_SCHEMA_VERSION,NPC_LIBRARY_SCHEMA_VERSION,ENEMY_LIBRARY_SCHEMA_VERSION,ENEMY_PORTRAIT_SCHEMA_VERSION,ENCOUNTER_LIBRARY_SCHEMA_VERSION,MERCHANT_LIBRARY_SCHEMA_VERSION,SCENE_LIBRARY_SCHEMA_VERSION,SCENE_MEDIA_SCHEMA_VERSION,ATMOSPHERE_PROJECTION_SCHEMA_VERSION,CATALOGUE_MAP_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
  if(version>=6)db.prepare('SELECT character,contents FROM character_details LIMIT 0').all()
  if(version>=7){
@@ -112,6 +113,15 @@ async function verify(db:DatabaseSync,verifyCodec=false){
     LEFT JOIN scene_media m ON m.campaign=s.campaign AND m.source_hash=json_extract(s.content,'$.image')
     WHERE json_extract(s.content,'$.mode')<>'atmosphere' OR m.source_hash IS NULL LIMIT 1`).get()
   if(wrong)throw Error('Ungültiger Atmosphärenentwurf in der Sicherung.')
+ }
+ if(version>=CATALOGUE_MAP_SCHEMA_VERSION){
+  const rows=db.prepare(`SELECT p.campaign,p.draft_source,p.draft_asset,p.live_source,p.live_asset,
+    l.draft,l.live,json_extract(d.content,'$.mode') AS draft_kind,json_extract(v.content,'$.mode') AS live_kind
+    FROM catalogue_map_projection p LEFT JOIN map_layers l ON l.campaign=p.campaign
+    LEFT JOIN scene_import_sources d ON d.campaign=p.campaign AND d.source_id=p.draft_source
+    LEFT JOIN scene_import_sources v ON v.campaign=p.campaign AND v.source_id=p.live_source`).iterate()
+  for(const row of rows)if((row.draft_source!==null&&(row.draft_kind!=='map'||row.draft_asset!==row.draft))||
+    (row.live_source!==null&&(row.live_kind!=='map'||row.live_asset!==row.live)))throw Error('Ungültige Katalogkartenbindung in der Sicherung.')
  }
  if(version>=29){
   db.prepare('SELECT campaign,source_id,content FROM blueprint_class_sources LIMIT 0').all()

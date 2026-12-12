@@ -31,6 +31,11 @@ export function migrateMaps(db:DatabaseSync){
 function prune(db:DatabaseSync,id:string){
  db.prepare('DELETE FROM map_images WHERE campaign=? AND id NOT IN (SELECT draft FROM map_layers WHERE campaign=? AND draft IS NOT NULL UNION SELECT live FROM map_layers WHERE campaign=? AND live IS NOT NULL)').run(id,id,id)
 }
+export function saveMapDraft(db:DatabaseSync,campaign:string,asset:string,width:number,height:number,pixels:Uint8Array){
+ db.prepare('INSERT OR IGNORE INTO map_images VALUES(?,?,?,?,?)').run(campaign,asset,width,height,pixels)
+ db.prepare('INSERT INTO map_layers(campaign,draft) VALUES(?,?) ON CONFLICT(campaign) DO UPDATE SET draft=excluded.draft').run(campaign,asset)
+ prune(db,campaign)
+}
 export function mapDraft(db:DatabaseSync,id:string){
  return db.prepare('SELECT draft AS asset,live AS liveAsset,mask,revision FROM map_layers WHERE campaign=?').get(id)??{asset:null,liveAsset:null,mask:0,revision:null}
 }
@@ -41,10 +46,10 @@ function setMask(db:DatabaseSync,campaign:string,asset:string,mask:number){
  const data=render(image.rgb as Uint8Array,Number(image.width),Number(image.height),mask)
  db.prepare('UPDATE map_layers SET live=?,mask=?,rendered=?,revision=? WHERE campaign=?').run(asset,mask,data,randomUUID(),campaign)
 }
-export function publishMap(db:DatabaseSync,campaign:string,expected:unknown){
+export function publishMap(db:DatabaseSync,campaign:string,expected:unknown,reset=false){
  const layers=mapDraft(db,campaign)
  if((expected??null)!==layers.asset)return false
- if(layers.liveAsset===layers.asset)return true
+ if(layers.liveAsset===layers.asset&&!reset)return true
  if(layers.asset)setMask(db,campaign,String(layers.asset),0)
  else db.prepare('UPDATE map_layers SET live=NULL,mask=0,rendered=NULL,revision=NULL WHERE campaign=?').run(campaign)
  prune(db,campaign)
@@ -63,9 +68,9 @@ export function mapRoutes(app:FastifyInstance,db:DatabaseSync,notify:(campaign:s
   try{
    const previous=mapDraft(db,campaign).asset
    if(previous!==asset&&previous!==(req.query.expected||null)){db.exec('ROLLBACK');return res.code(409).send()}
-   db.prepare('INSERT OR IGNORE INTO map_images VALUES(?,?,?,?,?)').run(campaign,asset,width,height,req.body)
-   db.prepare('INSERT INTO map_layers(campaign,draft) VALUES(?,?) ON CONFLICT(campaign) DO UPDATE SET draft=excluded.draft').run(campaign,asset)
-   prune(db,campaign);db.exec('COMMIT')
+   saveMapDraft(db,campaign,asset,width,height,req.body)
+   db.prepare('UPDATE catalogue_map_projection SET draft_source=NULL,draft_asset=NULL WHERE campaign=?').run(campaign)
+   db.exec('COMMIT')
   }catch(e){db.exec('ROLLBACK');throw e}
   return {asset}
  })
@@ -87,7 +92,8 @@ export function mapRoutes(app:FastifyInstance,db:DatabaseSync,notify:(campaign:s
   try{
    const current=mapDraft(db,id)
    const visible=db.prepare("SELECT 1 FROM scenes WHERE campaign=? AND black=0 AND published_mode='map' AND NOT EXISTS(SELECT 1 FROM display_handouts WHERE campaign=scenes.campaign)").get(id)
-   if(!visible||current.asset!==b.asset||current.liveAsset!==b.asset||current.revision!==b.revision||current.mask!==b.expected){db.exec('ROLLBACK');return res.code(409).send()}
+   const staged=db.prepare('SELECT 1 FROM catalogue_map_projection WHERE campaign=? AND draft_source IS NOT live_source').get(id)
+   if(staged||!visible||current.asset!==b.asset||current.liveAsset!==b.asset||current.revision!==b.revision||current.mask!==b.expected){db.exec('ROLLBACK');return res.code(409).send()}
    if(current.mask!==b.mask)setMask(db,id,b.asset,b.mask)
    db.exec('COMMIT')
   }catch(e){db.exec('ROLLBACK');throw e}

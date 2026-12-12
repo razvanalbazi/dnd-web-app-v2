@@ -1480,6 +1480,48 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     const reordered=pack([{...rows[0],motion:[{...rows[0].motion[0],areas:[[[1,2],[4,2],[4,8]],{width:4,paths:[[1,2]]}]}]},rows[1]])
     const again=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:reordered})).json()
     expect(again).toMatchObject({added:0,unchanged:2,conflicts:[]})
+    await page.getByRole('button',{name:'Als taktische Karte vorbereiten'}).click()
+    await expect(page.getByText('Taktische Karte als privater Entwurf vorbereitet.',{exact:false})).toBeVisible()
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    await page.getByRole('button',{name:'Szene freigeben'}).click()
+    const activeMap=display.getByRole('img',{name:'Importierte taktische Karte',exact:true})
+    await expect(activeMap).toBeVisible()
+    const grid=display.locator('.catalogue-map-surface .grid')
+    await expect(grid).toHaveCSS('background-size',/^8.25% 14.2778%$/)
+    const source=(path:string)=>display.request.get(origin+path)
+    const pixel=async()=>{
+      const frame=await source((await activeMap.getAttribute('src'))!)
+      expect(frame.status()).toBe(200)
+      return Array.from((await sharp(await frame.body()).raw().toBuffer()).subarray(0,3))
+    }
+    expect(await pixel()).toEqual([24,27,28])
+    const mapControls=page.getByText('Karte importieren und aufdecken',{exact:true})
+    await page.getByText('Szenenentwurf und Raster',{exact:true}).click()
+    await mapControls.click()
+    await page.getByRole('button',{name:'A1',exact:true}).click()
+    await expect.poll(pixel).not.toEqual([24,27,28])
+    const previousUrl=(await activeMap.getAttribute('src'))!
+    const second={...rows[0],id:'Test-Karte-Kopie',order:3}
+    const extra=pack([second])
+    const extraPlan=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:extra})).json()
+    expect(extraPlan).toMatchObject({added:1,ticket:expect.any(String)})
+    expect((await page.request.post(endpoint+'/import',{headers:{...zipHeaders,'x-archive-ticket':extraPlan.ticket},data:extra})).status()).toBe(200)
+    await page.reload()
+    await page.getByRole('button',{name,exact:true}).click()
+    await page.getByText('Szenenbibliothek',{exact:true}).click()
+    await page.getByText(second.title+' · Taktische Karte',{exact:true}).last().click()
+    await page.getByRole('button',{name:'Als taktische Karte vorbereiten'}).click()
+    await expect(page.getByText('Taktische Karte als privater Entwurf vorbereitet.',{exact:false})).toBeVisible()
+    await expect(activeMap).toHaveAttribute('src',previousUrl)
+    const prepared=await (await page.request.get(projection)).json()
+    const stale=await page.request.post(projection,{headers,data:{action:'publish',mode:'map',title:second.title,source:rows[0].id,
+      asset:prepared.layers.asset,expectedRevision:prepared.projectionRevision}})
+    expect(stale.status()).toBe(409)
+    await page.getByRole('button',{name:'Szene freigeben'}).click()
+    await expect(activeMap).not.toHaveAttribute('src',previousUrl)
+    expect(await pixel()).toEqual([24,27,28])
+    expect((await source(previousUrl)).status()).toBe(404)
+
   }finally{await Promise.all([display.close(),player.close()])}
 })
 

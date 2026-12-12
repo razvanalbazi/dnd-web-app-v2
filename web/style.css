@@ -64,3 +64,5 @@
 .scene-library-image{display:block;width:min(100%,36rem);height:auto;max-height:24rem;object-fit:contain;object-position:left;border-radius:.5rem}
 
 .atmosphere-import img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;background:#111719}
+
+.catalogue-map{container-type:size}.catalogue-map-surface{position:absolute;top:50%;left:50%;transform-origin:center}.catalogue-map-surface .ford-map,.catalogue-map-surface .grid{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}

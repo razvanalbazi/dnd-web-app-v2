@@ -1,4 +1,5 @@
-import {ATMOSPHERE_PROJECTION_SCHEMA_VERSION,migrateAtmosphereProjection} from './atmosphere-projection.ts'
+import {CATALOGUE_MAP_SCHEMA_VERSION,migrateCatalogueMaps} from './catalogue-map.ts'
+import {migrateAtmosphereProjection} from './atmosphere-projection.ts'
 import {migrateSceneMedia,sceneMediaRoutes} from './scene-media.ts'
 import {migrateSceneLibrary,sceneLibrary} from './scene-library.ts'
 import {merchantLibrary,migrateMerchants} from './merchant-batches.ts'
@@ -55,7 +56,7 @@ if(existsSync(dbPath)){
   try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
   finally{existing.close()}
 }
-if(!Number.isInteger(version)||version<0||version>ATMOSPHERE_PROJECTION_SCHEMA_VERSION){
+if(!Number.isInteger(version)||version<0||version>CATALOGUE_MAP_SCHEMA_VERSION){
   throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
 }
 mkdirSync(dir,{recursive:true,mode:0o700})
@@ -78,7 +79,7 @@ app.addHook('onSend',async (_req,reply,payload)=>{
 })
 const auth=dmAuth(app,db,keyPath,process.env.TABLE_DM_COOKIE_SCOPE)
 campaigns(app, db)
-projection(app, db)
+projection(app,db,cookie=>auth.valid(cookie))
 battles(app, db)
 if (db.prepare('PRAGMA user_version').get()?.user_version === 4) {
   db.exec(`BEGIN;
@@ -127,6 +128,7 @@ migrateMerchants(db)
 migrateSceneLibrary(db)
 migrateSceneMedia(db)
 migrateAtmosphereProjection(db)
+migrateCatalogueMaps(db)
 sceneMediaRoutes(app,db)
 sceneLibrary(app,db)
 merchantLibrary(app,db)

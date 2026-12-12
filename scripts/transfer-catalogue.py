@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-SCHEMA = 43
+SCHEMA = 44
 TABLES = (
     "campaigns", "campaign_rules", "campaign_blueprints", "items", "blueprint_items",
     "blueprint_item_cards", "item_equipment", "class_profiles", "blueprint_class_sources",

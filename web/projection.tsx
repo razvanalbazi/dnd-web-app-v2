@@ -4,10 +4,11 @@ import {useEffect,useId,useRef,useState} from 'react'
 type Mode='map'|'atmosphere'
 type Drafts=Record<Mode,string>
 type PublishedMode=Mode|'handout'
-type State={revision?:string,published?:string,text?:string,black:boolean,mode?:PublishedMode,grid?:number}
+type GridProfile={width:number,height:number,cellWidth:number,cellHeight:number,embedded:boolean}
+type State={gridProfile?:GridProfile,revision?:string,published?:string,text?:string,black:boolean,mode?:PublishedMode,grid?:number}
 type ProjectionRecord={
   layers:Layers,mode:Mode, drafts:Drafts, published:string|null, publishedMode:PublishedMode|null,
-  black:boolean, grid:number, projectionRevision:string, atmosphereAssets:{draft:string|null,live:string|null}
+  black:boolean, grid:number, projectionRevision:string, gridProfile:GridProfile|null, mapSources:{draft:string|null,live:string|null}, atmosphereAssets:{draft:string|null,live:string|null}
 }
 
 function Atmosphere({title,src}:{title:string,src?:string}){
@@ -51,8 +52,21 @@ function Atmosphere({title,src}:{title:string,src?:string}){
 type MapView={zoom:number,rotation:number}
 const defaultMapView={zoom:100,rotation:0}
 
-function Scene({mode,title,grid,src,view=defaultMapView}:{mode:Mode,title:string,grid:number,src?:string,view?:MapView}){
+function Scene({mode,title,grid,gridProfile,src,view=defaultMapView}:{mode:Mode,title:string,grid:number,gridProfile?:GridProfile|null,src?:string,view?:MapView}){
  if(mode==='atmosphere')return <Atmosphere title={title} src={src}/>
+ if(gridProfile&&src){
+  const ratio=gridProfile.width/gridProfile.height
+  const swap=view.rotation%180!==0
+  const width=swap?'min(100cqh, calc(100cqw * '+ratio+'))':'min(100cqw, calc(100cqh * '+ratio+'))'
+  const fit={width,aspectRatio:ratio,transform:'translate(-50%, -50%) rotate('+view.rotation+'deg) scale('+view.zoom/100+')'}
+  return <div className="map catalogue-map" aria-label={'Karte '+title}>
+   <div className="catalogue-map-surface" style={fit}>
+    <img className="ford-map" src={src} alt="Importierte taktische Karte"/>
+    {!gridProfile.embedded&&gridProfile.cellWidth>0&&gridProfile.cellHeight>0&&<div className="grid"
+      style={{backgroundSize:gridProfile.cellWidth/gridProfile.width*100+'% '+gridProfile.cellHeight/gridProfile.height*100+'%'}}/>}
+   </div><strong>{title}</strong>
+  </div>
+ }
  const turned=view.rotation%180!==0
  const imageStyle=view.rotation||view.zoom!==100?{
   inset:'50% auto auto 50%',width:turned?'100cqh':'100%',height:turned?'100cqw':'100%',
@@ -69,7 +83,7 @@ function DisplayMap({scene}:{scene:State}){
  const zoomBy=(amount:number)=>setView(current=>({...current,zoom:Math.min(200,Math.max(50,current.zoom+amount))}))
  const rotateBy=(degrees:number)=>setView(current=>({...current,rotation:(current.rotation+degrees+360)%360}))
  return <>
-  <Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode="map" title={scene.published??''} grid={scene.grid??48} view={view}/>
+  <Scene src={scene.revision?'/api/display/map/'+scene.revision:undefined} mode="map" title={scene.published??''} grid={scene.grid??48} gridProfile={scene.gridProfile} view={view}/>
   <details className="display-map-controls">
    <summary>Kartenansicht</summary>
    <div role="group" aria-label="Lokale Kartenansicht">
@@ -88,6 +102,8 @@ export function Projection({id}:{id:string}){
  const [layers,setLayers]=useState<Layers>({asset:null,liveAsset:null,mask:0,revision:null})
  const [mode,setMode]=useState<Mode>('map')
  const [projectionRevision,setProjectionRevision]=useState('initial')
+ const [gridProfile,setGridProfile]=useState<GridProfile|null>(null)
+ const [mapSources,setMapSources]=useState<{draft:string|null,live:string|null}>({draft:null,live:null})
  const [atmosphereAssets,setAtmosphereAssets]=useState<{draft:string|null,live:string|null}>({draft:null,live:null})
  const [edits,setEdits]=useState<Drafts>({map:'',atmosphere:''}),[saved,setSaved]=useState<Drafts>({map:'',atmosphere:''})
  const [grid,setGrid]=useState(48),[appliedGrid,setAppliedGrid]=useState(48)
@@ -101,7 +117,7 @@ export function Projection({id}:{id:string}){
  const settings=useRef<HTMLDetailsElement>(null)
  const url='/api/dm/campaigns/'+id+'/projection'
  const title=edits[mode]
- const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'?atmosphereAssets.draft===atmosphereAssets.live:(grid===appliedGrid&&layers.asset===layers.liveAsset))
+ const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'?atmosphereAssets.draft===atmosphereAssets.live:(grid===appliedGrid&&layers.asset===layers.liveAsset&&mapSources.draft===mapSources.live))
 
  useEffect(()=>{
   const controller=new AbortController()
@@ -111,7 +127,7 @@ export function Projection({id}:{id:string}){
    void fetch(url,{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error();return r.json()}).then((s:ProjectionRecord)=>{
     if(controller.signal.aborted||requestVersion!==version)return
     if(settings.current)settings.current.open=!s.drafts[s.mode]
-    setProjectionRevision(s.projectionRevision);setAtmosphereAssets(s.atmosphereAssets);setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
+    setProjectionRevision(s.projectionRevision);setGridProfile(s.gridProfile);setMapSources(s.mapSources);setAtmosphereAssets(s.atmosphereAssets);setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
     setMeasured('');setPublished(s.published);setPublishedMode(s.publishedMode);setBlack(!!s.black)
    }).catch(()=>{if(!controller.signal.aborted&&requestVersion===version)setStatus('Vorschau konnte nicht geladen werden.')})
   }
@@ -139,7 +155,7 @@ export function Projection({id}:{id:string}){
   sending.current=true;setBusy(true)
   try{
    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{expectedRevision:projectionRevision,asset:mode==='map'?layers.asset:atmosphereAssets.draft}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
+    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{expectedRevision:projectionRevision,asset:mode==='map'?layers.asset:atmosphereAssets.draft,...(mode==='map'&&mapSources.draft?{source:mapSources.draft}:{})}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
    })})
    if(r.status===409&&operation==='grid'){
     const latest=await fetch(url)
@@ -157,24 +173,25 @@ export function Projection({id}:{id:string}){
    if(revision)setProjectionRevision(revision)
    if(operation==='mode'){setMode(nextMode);setMeasured('')}
    if(operation==='invite')setLink(location.origin+'/display#'+(await r.json()).code)
-   if(operation==='publish'){if(mode==='map'){const fresh=await fetch(url);if(!fresh.ok)throw Error();setLayers((await fresh.json()).layers)}else setAtmosphereAssets(current=>({...current,live:current.draft}));setPublished(title.trim());setPublishedMode(mode);setBlack(false)}
+   if(operation==='publish'){if(mode==='map'){const fresh=await fetch(url);if(!fresh.ok)throw Error();const current:ProjectionRecord=await fresh.json();setLayers(current.layers);setMapSources(current.mapSources);setGridProfile(current.gridProfile)}else setAtmosphereAssets(current=>({...current,live:current.draft}));setPublished(title.trim());setPublishedMode(mode);setBlack(false)}
    if(operation==='detach-atmosphere')setAtmosphereAssets(current=>({...current,draft:null}))
    if(operation==='black')setBlack(true)
-   if(operation==='grid'){setAppliedGrid(grid);setMeasured('')}
+   if(operation==='grid'){setAppliedGrid(grid);setMeasured('');if(mapSources.draft&&mapSources.draft===mapSources.live)setGridProfile(current=>current?{...current,cellWidth:grid,cellHeight:grid}:null)}
    if(operation==='draft')setSaved(previous=>({...previous,[mode]:title.trim()}))
    setStatus(({mode:'Szenentyp für den Entwurf gewählt.',invite:'Beamerlink bereit.',draft:'Entwurf gespeichert.',publish:'Szene freigegeben.',black:'Schwarzbild aktiv.',grid:'Raster übernommen.','detach-atmosphere':'Katalogbild vom Entwurf gelöst.'})[operation])
   }catch{setStatus('Aktion fehlgeschlagen.')}finally{sending.current=false;setBusy(false)}
  }
  return <section className="scene-console"><div className="scene-heading"><h3>Projektion</h3><span className="scene-state"><i aria-hidden="true"/>{black===null?'Beamerstatus unbekannt':black?'Schwarzbild aktiv':publishedMode==='handout'?'Handout auf dem Beamer':matchesLive?'Szene freigegeben':'Private Vorschau'}</span></div>
  <Scene src={mode==='map'?(layers.asset?'/api/dm/campaigns/'+id+'/map/'+layers.asset:undefined)
-   :(atmosphereAssets.draft?'/api/dm/campaigns/'+id+'/scene-media/'+atmosphereAssets.draft:undefined)} mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid}/>
+   :(atmosphereAssets.draft?'/api/dm/campaigns/'+id+'/scene-media/'+atmosphereAssets.draft:undefined)} mode={mode} title={title||(mode==='map'?'Flussfurt':'Abend am Bergsee')} grid={grid} gridProfile={gridProfile}/>
  <div className="scene-toolbar"><button disabled={busy||!saved[mode]||saved[mode]!==title.trim()} onClick={()=>action('publish')}>Szene freigeben</button><button className="secondary" disabled={busy} onClick={()=>action('black')}>Schwarzbild</button><button className="secondary" disabled={busy} onClick={()=>action('invite')}>Beamer verbinden</button></div>
  <details className="scene-settings" ref={settings}><summary>Szenenentwurf und Raster</summary><div>
  <label>Szenentyp<select value={mode} disabled={busy||black===null} onChange={e=>action('mode',e.target.value as Mode)}><option value="map">Taktische Karte</option><option value="atmosphere">Atmosphäre</option></select></label>
  <label>Szenentitel<input maxLength={100} disabled={busy} value={title} onChange={e=>setEdits({...edits,[mode]:e.target.value})}/></label><button disabled={busy||!title.trim()} onClick={()=>action('draft')}>Entwurf speichern</button>
  {mode==='atmosphere'&&atmosphereAssets.draft&&<button type="button" disabled={busy} onClick={()=>action('detach-atmosphere')}>Katalogbild lösen</button>}
  {mode==='map'&&<><label>Rasterweite in Pixeln<input type="number" min="8" max="240" disabled={busy} value={grid} onChange={e=>setGrid(Number(e.target.value))}/></label><button disabled={busy} onClick={()=>action('grid')}>Raster übernehmen</button></>}</div>
- {mode==='map'&&<MapEditor campaign={id} layers={layers} visible={publishedMode==='map'&&black===false} onChange={setLayers}/>}
+ {mode==='map'&&<MapEditor campaign={id} layers={layers} visible={publishedMode==='map'&&black===false&&mapSources.draft===mapSources.live} onChange={setLayers}
+   onManualUpload={()=>{setMapSources(previous=>({...previous,draft:null}));setGridProfile(null)}}/>}
  {mode==='map'&&publishedMode==='map'&&black===false&&<details><summary>Raster am Tisch einmessen</summary>
  <p>Auf der projizierten Karte fünf Rasterfelder von Linie zu Linie messen. Aktuelle Rasterweite: {appliedGrid} Pixel.</p>
  <label>Gemessene Breite von fünf Feldern (mm)<input type="number" min="0.1" step="any" value={measured} onChange={e=>setMeasured(e.target.value)}/></label>

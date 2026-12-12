@@ -1,3 +1,4 @@
+import {catalogueMapGrid,catalogueMapSources,prepareCatalogueMap,publishCatalogueMap} from './catalogue-map.ts'
 import {atmosphereAssets,atmosphereMedia,clearAtmosphereDraft,prepareAtmosphere,publishAtmosphere} from './atmosphere-projection.ts'
 import {sourceItemId} from '../shared/blueprint-item.ts'
 import {mapDraft,mapRevision,mapRoutes,publishMap} from './map-images.ts'
@@ -23,7 +24,7 @@ export function migrateProjectionModes(db:DatabaseSync){
  }catch(error){db.exec('ROLLBACK');throw error}
 }
 
-export function projection(app:FastifyInstance,db:DatabaseSync){
+export function projection(app:FastifyInstance,db:DatabaseSync,validSession:(cookie?:string)=>boolean){
  if(db.prepare('PRAGMA user_version').get()?.user_version===2)db.exec(`BEGIN;
  CREATE TABLE scenes(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),draft TEXT NOT NULL DEFAULT '',published TEXT,grid INTEGER NOT NULL DEFAULT 48,black INTEGER NOT NULL DEFAULT 1,invite TEXT,expires INTEGER,sessionExpires INTEGER,session TEXT);
  PRAGMA user_version=3;COMMIT;`)
@@ -36,7 +37,8 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
   if(handout)return {black:0,mode:'handout',...handout}
   if(!row.published||!validMode(row.mode))return {black:true}
   const revision=row.mode==='map'?mapRevision(db,id):atmosphereAssets(db,id).revision
-  return row.mode==='map'?{...(revision?{revision}:{}),published:row.published,mode:row.mode,grid:row.grid,black:0}
+  const gridProfile=row.mode==='map'?catalogueMapGrid(db,id,true):null
+  return row.mode==='map'?{...(gridProfile?{gridProfile}:{}),...(revision?{revision}:{}),published:row.published,mode:row.mode,grid:row.grid,black:0}
     :{...(revision?{revision}:{}),published:row.published,mode:row.mode,black:0}
  }
  const send=(id:string)=>{for(const [stream,campaign] of listeners)if(id===campaign)stream.write('data: '+JSON.stringify(snapshot(id))+'\n\n')}
@@ -51,9 +53,9 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
   const mode=row?.mode==='atmosphere'?'atmosphere':'map'
   const drafts={map:row?.draft??'',atmosphere:row?.atmosphere??''}
   const projected=db.prepare('SELECT title FROM display_handouts WHERE campaign=?').get(id)
-  return {layers:mapDraft(db,id),projectionRevision:row?.projection_revision??'initial',atmosphereAssets:atmosphereAssets(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
+  return {projectionRevision:row?.projection_revision??'initial',layers:mapDraft(db,id),mapSources:catalogueMapSources(db,id),gridProfile:catalogueMapGrid(db,id,false),atmosphereAssets:atmosphereAssets(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
  })
- app.post<Route>(endpoint,{bodyLimit:24576},(req,res)=>{
+ app.post<Route>(endpoint,{bodyLimit:24576},async(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
   db.prepare('INSERT OR IGNORE INTO scenes(campaign) VALUES (?)').run(id)
@@ -71,6 +73,14 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
     if(typeof body.title!=='string'||!body.title.trim()||body.title.length>100)return res.code(400).send()
     if(!db.prepare(`UPDATE scenes SET ${column}=? WHERE campaign=? AND mode=?`).run(body.title.trim(),id,mode).changes)return res.code(409).send()
     return res.code(204).send()
+   case 'stage-map':{
+    if(!sourceItemId(body.source))return res.code(400).send()
+    const result=await prepareCatalogueMap(db,id,body.source,()=>validSession(req.headers.cookie))
+    if(result==='prepared')return res.code(204).send()
+    if(result==='forbidden')return res.code(401).send()
+    if(result==='busy')return res.code(429).send()
+    return res.code(result==='invalid'?422:409).send()
+   }
    case 'stage-atmosphere':
     if(!sourceItemId(body.source))return res.code(400).send()
     if(!prepareAtmosphere(db,id,body.source))return res.code(409).send()
@@ -98,13 +108,18 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
     db.exec('BEGIN IMMEDIATE')
     try{
      const before=db.prepare('SELECT black,published_mode,projection_revision FROM scenes WHERE campaign=?').get(id)
-     const imported=mode==='atmosphere'&&atmosphereAssets(db,id).draft!==null
+     const sources=mode==='map'?catalogueMapSources(db,id):null
+     const imported=sources?sources.draft!==null:atmosphereAssets(db,id).draft!==null
      if((imported||body.expectedRevision!==undefined)&&body.expectedRevision!==before?.projection_revision){
       db.exec('ROLLBACK');return res.code(409).send()
      }
      const updated=db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0,projection_revision=?
        WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,nextRevision,id,mode,body.title.trim())
-     if(!updated.changes||!(mode==='map'?publishMap(db,id,body.asset):publishAtmosphere(db,id,body.asset))){db.exec('ROLLBACK');return res.code(409).send()}
+     const validSource=!sources||(body.source??null)===sources.draft
+     if(!updated.changes||!validSource||!(mode==='map'?publishMap(db,id,body.asset,sources?.draft!==sources?.live):publishAtmosphere(db,id,body.asset))){
+      db.exec('ROLLBACK');return res.code(409).send()
+     }
+     if(mode==='map')publishCatalogueMap(db,id,mapDraft(db,id).asset as string|null)
      const replacedHandout=db.prepare('DELETE FROM display_handouts WHERE campaign=?').run(id).changes
      if(mode==='map'&&(replacedHandout||before?.black||before?.published_mode!=='map'))db.prepare('UPDATE map_layers SET revision=? WHERE campaign=? AND live IS NOT NULL').run(randomUUID(),id)
      db.exec('COMMIT')
@@ -120,6 +135,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
      if(!db.prepare("UPDATE scenes SET grid=? WHERE campaign=? AND mode='map' AND grid=?").run(body.grid,id,body.expectedGrid).changes)return res.code(409).send()
     }else if(!db.prepare("UPDATE scenes SET grid=? WHERE campaign=? AND mode='map'").run(body.grid,id).changes)return res.code(409).send()
     if(!db.prepare("SELECT 1 FROM scenes WHERE campaign=? AND black=0 AND published_mode='map'").get(id))return res.code(204).send()
+    db.prepare('UPDATE catalogue_map_projection SET grid_override=? WHERE campaign=? AND live_source IS NOT NULL').run(body.grid,id)
     break
    case 'invite':{
     const code=secret()
