@@ -40,7 +40,7 @@ export function storePortrait(db:DatabaseSync,campaign:string,image:ImportedPort
     .get(campaign,image.sourceId,image.classId,image.sourceHash)
 }
 
-function sendPng(res:FastifyReply,row?:{body?:unknown}){
+export function sendPng(res:FastifyReply,row?:{body?:unknown}){
   if(!(row?.body instanceof Uint8Array))return res.code(404).send()
   return res.type('image/png').header('X-Content-Type-Options','nosniff').header('Cross-Origin-Resource-Policy','same-origin')
     .send(Buffer.from(row.body))

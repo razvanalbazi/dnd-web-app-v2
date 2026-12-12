@@ -263,6 +263,35 @@ function PartyTreasury({id,items,version,reload}:{id:string,items:Item[],version
   </section>
 }
 
+function ItemArtwork({campaign}:{campaign:string}){
+  const [images,setImages]=useState<{item:string,name:string}[]>([]),[selected,setSelected]=useState('')
+  const [revision,reload]=useState(0),[error,setError]=useState('')
+  const base='/api/dm/campaigns/'+encodeURIComponent(campaign)+'/item-artwork'
+  useEffect(()=>{
+    const controller=new AbortController()
+    void fetch(base,{signal:controller.signal}).then(response=>{
+      if(!response.ok)throw Error()
+      return response.json()
+    }).then(data=>{
+      if(controller.signal.aborted)return
+      setImages(data.images)
+      setError('')
+    }).catch(()=>{if(!controller.signal.aborted)setError('Gegenstandsbilder konnten nicht geladen werden.')})
+    return ()=>controller.abort()
+  },[base,revision])
+  const image=images.find(row=>row.item===selected)??images[0]
+  return <>
+    <ItemBatch campaign={campaign} artwork onImported={()=>reload(value=>value+1)}/>
+    {error&&<p role="alert">{error}</p>}
+    {image&&<section aria-label="Private Bildvorschau" className="inventory-form">
+      <label>Gegenstandsbild anzeigen<select value={image.item} onChange={event=>setSelected(event.currentTarget.value)}>
+        {images.map(row=><option key={row.item} value={row.item}>{row.name}</option>)}
+      </select></label>
+      <img className="item-artwork-preview" src={base+'/'+encodeURIComponent(image.item)} alt={'Bild zu '+image.name}/>
+    </section>}
+  </>
+}
+
 function CampaignInventory({id,characters}:{id:string,characters:Character[]}){
   const [items,setItems]=useState<Item[]>([])
   const [error,setError]=useState('')
@@ -291,6 +320,7 @@ function CampaignInventory({id,characters}:{id:string,characters:Character[]}){
   return <section id="dm-inventory" className="dm-admin-section" aria-label="Gegenstandsbibliothek">
     <h3>Gegenstandsbibliothek</h3>
     <ItemBatch campaign={id} onImported={()=>setAttempt(a=>a+1)}/>
+    <ItemArtwork campaign={id}/>
     {error&&<div role="alert">{error} <button type="button" onClick={()=>setAttempt(a=>a+1)}>Bibliothek erneut laden</button></div>}
     <div className="inventory-workbench">
       <TemplateForm campaign={id} onCreated={addTemplate}/>

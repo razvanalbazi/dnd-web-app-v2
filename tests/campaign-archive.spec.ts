@@ -628,13 +628,14 @@ test('Medien-ZIP ergänzt eine vorhandene Klasse; nur die gebundene Spielerfigur
   }finally{await Promise.all([owner.close(),other.close(),display.close()])}
 })
 
+const card=(n:number)=>({
+  id:'Stapel-'+n,name:'Mustergegenstand '+n,rarity:'gewöhnlich',kind:'Werkzeug',category:'Inventar',slot:null,
+  stats:[{label:'Wert',text:'',value:n}],requirements:[],effect:{title:'',text:'',sourceExecution:'Manuell'},timing:[],
+  prices:{baseGold:n,saleGoldAtRank0:null,printedBuyGold:null,offerGold:null,status:'Quelle',upgradeAllowed:false,reference:'Test',saleCardText:''},
+  source:{catalogue:'Test',legacyId:'',anchor:''}
+})
+
 test('Ein V3-Stapel ergänzt 484 synthetische Vorlagen einmalig in einer vorhandenen Kampagne',async({page,browser})=>{
-  const card=(n:number)=>({
-    id:'Stapel-'+n,name:'Mustergegenstand '+n,rarity:'gewöhnlich',kind:'Werkzeug',category:'Inventar',slot:null,
-    stats:[{label:'Wert',text:'',value:n}],requirements:[],effect:{title:'',text:'',sourceExecution:'Manuell'},timing:[],
-    prices:{baseGold:n,saleGoldAtRank0:null,printedBuyGold:null,offerGold:null,status:'Quelle',upgradeAllowed:false,reference:'Test',saleCardText:''},
-    source:{catalogue:'Test',legacyId:'',anchor:''}
-  })
   const incoming=Array.from({length:484},(_,index)=>card(index+1))
   const batch=(items:typeof incoming)=>zip(members({version:3,items,recipes:[]}))
   const archive=batch(incoming),title='Synthetische bestehende Kampagne'
@@ -694,4 +695,81 @@ test('Ein V3-Stapel ergänzt 484 synthetische Vorlagen einmalig in einer vorhand
     await expect(player.getByText('Dein Inventar ist leer.')).toBeVisible()
     expect((await player.request.post(endpoint+'/preview',{headers,data:archive})).status()).toBe(401)
   }finally{await player.close()}
+})
+
+test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-Katalog angezeigt',async({page,browser})=>{
+  const png=(width:number,height:number)=>{
+    const header=Buffer.alloc(13)
+    header.writeUInt32BE(width);header.writeUInt32BE(height,4);header[8]=8;header[9]=2
+    return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),pngChunk('IHDR',header),
+      pngChunk('IDAT',deflateSync(Buffer.alloc((width*3+1)*height))),pngChunk('IEND',Buffer.alloc(0))])
+  }
+  const image=png(4,4)
+  const artwork=(count:number,bitmap=image,missing=false,hash?:string)=>{
+    const entries=Array.from({length:count},(_,index)=>({
+      id:'Bild-'+index,itemId:'Stapel-'+(missing&&index===0?999:index+1),file:'images/bild-'+index+'.png',
+      bytes:bitmap.length,sha256:hash??createHash('sha256').update(bitmap).digest('hex')
+    }))
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify({version:1,format:'spieltisch-item-artwork',entries}))},
+      ...entries.map(entry=>({name:entry.file,bytes:bitmap}))])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin,'content-type':'application/zip'}
+  const name='Synthetische Bildbibliothek'
+  const setup=await page.request.post(origin+'/api/dm/campaigns',{headers:{origin},data:{name}})
+  expect(setup.status()).toBe(200)
+  const {id}=await setup.json(),base=origin+'/api/dm/campaigns/'+id
+  const postZip=(suffix:string,body:Buffer,ticket='')=>page.request.post(base+suffix,{headers:{...headers,'x-archive-ticket':ticket},data:body})
+  const cards=zip(members({version:3,items:Array.from({length:32},(_,index)=>card(index+1)),recipes:[]}))
+  const {ticket}=await (await postZip('/item-archives/preview',cards)).json()
+  expect((await postZip('/item-archives/import',cards,ticket)).status()).toBe(200)
+  const getArtwork=async()=>(await page.request.get(base+'/item-artwork')).json()
+  const endpoint='/item-artwork-archives'
+  expect((await postZip(endpoint+'/preview',artwork(33))).status()).toBe(400)
+  const wrongHash=await postZip(endpoint+'/preview',artwork(1,image,false,'0'.repeat(64)))
+  expect(wrongHash.status()).toBe(400)
+  expect(await wrongHash.json()).toMatchObject({error:expect.stringContaining('SHA-256')})
+  const overPixels=await postZip(endpoint+'/preview',artwork(5,png(2048,1024)))
+  expect(overPixels.status()).toBe(400)
+  expect(await overPixels.json()).toMatchObject({error:expect.stringContaining('Bildbudget')})
+  const unknown=await postZip(endpoint+'/preview',artwork(2,image,true))
+  expect(await unknown.json()).toEqual({added:1,unchanged:0,conflicts:['Stapel-999']})
+  expect(await getArtwork()).toEqual({images:[]})
+  const packageBytes=artwork(32)
+  expect((await postZip(endpoint+'/import',packageBytes)).status()).toBe(409)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  const panel=page.getByRole('region',{name:'Gegenstandsbilder'})
+  await panel.getByLabel('Bildpaket ZIP').setInputFiles({name:'bilder.zip',mimeType:'application/zip',buffer:packageBytes})
+  await panel.getByRole('button',{name:'Bilder prüfen'}).click()
+  await expect(panel.getByText('32 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect(await getArtwork()).toEqual({images:[]})
+  await panel.getByRole('button',{name:'Bilder übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('32 Bilder übernommen · 0 unverändert.')
+  const select=page.getByLabel('Gegenstandsbild anzeigen')
+  await select.selectOption({label:'Mustergegenstand 32'})
+  const picture=page.getByRole('img',{name:'Bild zu Mustergegenstand 32'})
+  await expect.poll(()=>picture.evaluate((node:HTMLImageElement)=>node.naturalWidth)).toBe(4)
+  const url=origin+(await picture.getAttribute('src'))
+  const replay=await (await postZip(endpoint+'/preview',packageBytes)).json()
+  expect(await (await postZip(endpoint+'/import',packageBytes,replay.ticket)).json()).toEqual({added:0,unchanged:32,conflicts:[]})
+  const changed=await (await postZip(endpoint+'/preview',artwork(1,png(3,3)))).json()
+  expect(changed).toEqual({added:0,unchanged:0,conflicts:['Stapel-1']})
+  expect((await getArtwork()).images).toHaveLength(32)
+  const guest=await browser.newPage(),display=await browser.newPage()
+  const dmPost=(suffix:string,data:object)=>page.request.post(base+suffix,{headers:{origin},data})
+  try{
+    const playerInvite=await (await dmPost('/invite',{})).json()
+    expect((await guest.request.post(origin+'/api/player/join',{headers:{origin},data:{name:'Gast im Bildtest',...playerInvite}})).status()).toBe(204)
+    await guest.goto(origin+'/player')
+    expect((await guest.request.get(url)).status()).toBe(401)
+    const displayInvite=await (await dmPost('/projection',{action:'invite'})).json()
+    expect((await display.request.post(origin+'/api/display/join',{headers:{origin},data:displayInvite})).status()).toBe(204)
+    await display.goto(origin+'/display')
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(url)).status()).toBe(401)
+  }finally{await Promise.all([guest.close(),display.close()])}
 })

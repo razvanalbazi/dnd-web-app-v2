@@ -1,3 +1,4 @@
+import {ITEM_ARTWORK_SCHEMA_VERSION,itemArtworkRoutes,migrateItemArtwork} from './item-artwork.ts'
 import {migratePortraits,portraitRoutes} from './portraits.ts'
 import {DM_AUTH_SCHEMA_VERSION,dmAuth,migrateDmAuth} from './dm-auth.ts'
 import {campaignArchives} from './campaign-archive.ts'
@@ -46,7 +47,7 @@ if(existsSync(dbPath)){
   try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
   finally{existing.close()}
 }
-if(!Number.isInteger(version)||version<0||(version>30&&version!==DM_AUTH_SCHEMA_VERSION)){
+if(!Number.isInteger(version)||version<0||(version>30&&version!==DM_AUTH_SCHEMA_VERSION&&version!==ITEM_ARTWORK_SCHEMA_VERSION)){
   throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
 }
 mkdirSync(dir,{recursive:true,mode:0o700})
@@ -105,8 +106,10 @@ migrateArchiveReceipts(db)
 migrateItemCards(db)
 migrateClassReferences(db)
 migratePortraits(db)
-migrateDmAuth(db,keyPath)
+if(version!==ITEM_ARTWORK_SCHEMA_VERSION)migrateDmAuth(db,keyPath)
+migrateItemArtwork(db)
 portraitRoutes(app,db)
+itemArtworkRoutes(app,db)
 await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))
 app.addHook('onClose', async () => db.close())

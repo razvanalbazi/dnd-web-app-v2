@@ -11,13 +11,13 @@ export function pngChunk(type:string,bytes:Buffer){
   return chunk
 }
 
-export function portraitPng(input:Buffer):PortraitPng{
+export function portraitPng(input:Buffer,maxPixels=2_097_152):PortraitPng{
   const invalid=()=>{throw Error('Ungültiges oder nicht unterstütztes Porträt-PNG.')}
   if(input.length<45||input.length>maxPortraitBytes||!input.subarray(0,8).equals(signature))return invalid()
   const header=input.subarray(16,29)
   if(input.readUInt32BE(8)!==13||input.toString('latin1',12,16)!=='IHDR')return invalid()
   const width=header.readUInt32BE(0),height=header.readUInt32BE(4),channels=header[9]===2?3:4
-  if(!width||!height||width>2048||height>2048||width*height>2_097_152||
+  if(!width||!height||width>2048||height>2048||width*height>Math.min(maxPixels,2_097_152)||
     header[8]!==8||(header[9]!==2&&header[9]!==6)||header[10]||header[11]||header[12])return invalid()
   let offset=8,hasResolution=false,finished=false
   const compressed:Buffer[]=[]

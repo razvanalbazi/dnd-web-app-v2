@@ -29,7 +29,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
         .run(id,'Klasse-Migration',JSON.stringify({name:'Synthetische Klasse'}))
       db.prepare("INSERT INTO campaign_media VALUES(?,?,?,?,?,'portrait',1,1,?)")
         .run(id,'synthetisches-asset','Quelle-Migration','Klasse-Migration','synthetischer-hash',Buffer.from([1,2,3]))
-      db.exec('DROP TABLE dm_devices; DROP TABLE dm_credential; DROP TABLE dm_attempts; PRAGMA user_version=30;')
+      db.exec('DROP TABLE item_artwork; DROP TABLE dm_devices; DROP TABLE dm_credential; DROP TABLE dm_attempts; PRAGMA user_version=30;')
     }finally{db.close()}
     child=await startTestServer(dir,port,undefined,scope)
     expect(await (await request.get('/api/dm/campaigns/'+id+'/portraits')).json()).toEqual({
@@ -40,8 +40,8 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     // Synthetic Auth-only schema 31 from the independent Login branch.
     db=new DatabaseSync(databasePath)
     try{
-      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(31)
-      db.exec('DROP TABLE character_portraits; DROP TABLE campaign_media;')
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(32)
+      db.exec('DROP TABLE IF EXISTS item_artwork; DROP TABLE character_portraits; DROP TABLE campaign_media; PRAGMA user_version=31;')
     }finally{db.close()}
     child=await startTestServer(dir,port,undefined,scope)
     expect((await request.get('/api/dm')).status()).toBe(200)
@@ -49,7 +49,7 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     expect((await request.post('/api/login',{headers,data:{key:'024681'}})).status()).toBe(204)
     const verify=new DatabaseSync(databasePath,{readOnly:true})
     try{
-      expect(verify.prepare('PRAGMA user_version').get()?.user_version).toBe(31)
+      expect(verify.prepare('PRAGMA user_version').get()?.user_version).toBe(32)
       expect(verify.prepare('SELECT count(*) AS total FROM blueprint_class_sources').get()?.total).toBe(1)
       expect(verify.prepare('SELECT count(*) AS total FROM dm_credential').get()?.total).toBe(1)
     }finally{verify.close()}

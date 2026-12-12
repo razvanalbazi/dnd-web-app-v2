@@ -1,3 +1,4 @@
+import {itemArtworkBatch,type ItemArtwork} from './item-artwork.ts'
 import {applyItemBatch,previewItemBatch} from './item-batches.ts'
 import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto'
 import {crc32,inflateRawSync} from 'node:zlib'
@@ -8,7 +9,7 @@ import {sourceItemId} from '../shared/blueprint-item.ts'
 import {portraitClass,storePortrait,type ImportedPortrait} from './portraits.ts'
 import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
-import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
+import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES,MAX_ITEM_ARTWORK_FILES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
 const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES],['portrait.png',maxPortraitBytes]])
 const archiveType='application/zip'
@@ -24,18 +25,22 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-function directory(zip:Buffer,filename:'blueprint.json'|'portrait.png'):{entries:Entry[],offset:number}{
-  const budget=filename==='portrait.png'?MAX_MEDIA_ARCHIVE_BYTES:MAX_CAMPAIGN_ARCHIVE_BYTES
+type ArchiveContents='blueprint.json'|'portrait.png'|'item-artwork'
+const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.png$/
+function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
+  const budget=filename==='blueprint.json'?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
   requireValid(zip.length>=22&&zip.length<=budget)
   const end=zip.length-22
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
   const offset=zip.readUInt32LE(end+16),bytes=zip.readUInt32LE(end+12)
   const count=zip.readUInt16LE(end+10)
-  requireValid(count===2,'Das Paket muss genau zwei Dateien enthalten.')
+  const artwork=filename==='item-artwork'
+  requireValid(artwork?count>=2&&count<=MAX_ITEM_ARTWORK_FILES+1:count===2,
+    artwork?'Ein Bildpaket braucht 1 bis 32 PNG-Dateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
   requireValid(zip.readUInt32LE(end+4)===0&&zip.readUInt16LE(end+8)===count&&offset+bytes===end)
   const entries:Entry[]=[]
   const names=new Set<string>()
-  let cursor=offset
+  let cursor=offset,total=0
   for(let i=0;i<count;i++){
     requireValid(cursor+46<=end&&zip.readUInt32LE(cursor)===directorySignature)
     const length=zip.readUInt16LE(cursor+28),extra=zip.readUInt16LE(cursor+30),comment=zip.readUInt16LE(cursor+32)
@@ -43,21 +48,24 @@ function directory(zip:Buffer,filename:'blueprint.json'|'portrait.png'):{entries
     requireValid(next<=end&&!extra&&!comment&&zip.readUInt16LE(cursor+34)===0)
     const mode=(zip.readUInt32LE(cursor+38)>>>16)&0xf000
     requireValid((mode===0||mode===0x8000)&&!(zip.readUInt32LE(cursor+38)&0x10),'Nur reguläre Dateien sind zulässig.')
-    const name=zip.toString('latin1',cursor+46,next),limit=limits.get(name)
-    requireValid((name===filename||name==='manifest.json')&&limit!==undefined&&!names.has(name),'Dateiname, Dateityp oder doppelter ZIP-Eintrag unzulässig.')
+    const name=zip.toString('latin1',cursor+46,next)
+    const limit=artwork?(name==='manifest.json'?64*1024:artworkFilename.exec(name)?.[0]===name?maxPortraitBytes:0):limits.get(name)??0
+    requireValid(limit&&!names.has(name)&&(artwork||name===filename||name==='manifest.json'),'Dateiname, Dateityp oder doppelter ZIP-Eintrag unzulässig.')
     names.add(name)
     const flags=zip.readUInt16LE(cursor+8),method=zip.readUInt16LE(cursor+10)
     requireValid((method===0||method===8)&&!(flags&~(method===8?0x0806:0x0800)),'Nur unverschlüsselte Standard-ZIP-Einträge ohne Datenbeschreiber werden unterstützt.')
     const size=zip.readUInt32LE(cursor+24),compressed=zip.readUInt32LE(cursor+20)
     requireValid(size>0&&size<=limit&&compressed>0&&compressed<=budget,'Archiv überschreitet das zulässige Dateibudget.')
+    total+=size
+    requireValid(total<=budget,'Entpackte Dateien überschreiten das Paketbudget.')
     entries.push({name,flags,method,checksum:zip.readUInt32LE(cursor+16),compressed,size,offset:zip.readUInt32LE(cursor+42)})
     cursor=next
   }
-  requireValid(cursor===end&&names.has('manifest.json')&&names.has(filename))
+  requireValid(cursor===end&&names.has('manifest.json')&&(artwork||names.has(filename)))
   return {entries:entries.sort((a,b)=>a.offset-b.offset),offset}
 }
 
-function readZip(zip:Buffer,filename:'blueprint.json'|'portrait.png'){
+function readZip(zip:Buffer,filename:ArchiveContents){
   const {entries,offset}=directory(zip,filename)
   const contents=new Map<string,Buffer>()
   let cursor=0
@@ -125,6 +133,35 @@ function readPortraitArchive(zip:Buffer):ImportedPortrait{
     'Ungültiger Medienverweis.')
   try{return {...portraitPng(data),sourceId:entry.id,classId:entry.classId,sourceHash}}
   catch{throw new InvalidArchive('Porträt-PNG nicht lesbar oder nicht unterstützt. Verwende nicht-interlaced 8-Bit-RGB/RGBA bis 5 MiB, höchstens 2048 Pixel pro Achse und insgesamt 2.097.152 Pixel. Als Zusatzdaten sind nur pHYs-Auflösungsangaben erlaubt. sRGB und gAMA werden nicht unterstützt.')}
+}
+
+function readItemArtwork(zip:Buffer):ItemArtwork[]{
+  const files=readZip(zip,'item-artwork')
+  let manifest:unknown
+  try{manifest=parseUniqueJson(utf8.decode(files.get('manifest.json')!))}
+  catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
+  files.delete('manifest.json')
+  requireValid(record(manifest,['format','version','entries'])&&manifest.format==='spieltisch-item-artwork'&&manifest.version===1&&
+    Array.isArray(manifest.entries)&&manifest.entries.length===files.size,'Das Bildmanifest muss alle PNG-Dateien genau einmal beschreiben.')
+  const sourceIds=new Set<string>(),itemIds=new Set<string>(),names=new Set<string>()
+  const entries:{id:string,itemId:string,sha256:string,data:Buffer}[]=[]
+  for(const entry of manifest.entries as unknown[]){
+    requireValid(record(entry,['id','itemId','file','bytes','sha256'])&&sourceItemId(entry.id)&&sourceItemId(entry.itemId)&&
+      typeof entry.file==='string'&&typeof entry.sha256==='string'&&sha256.test(entry.sha256)&&
+      !sourceIds.has(entry.id)&&!itemIds.has(entry.itemId)&&!names.has(entry.file),'Bildverweise müssen pro Datei und Gegenstand eindeutig sein.')
+    const data=files.get(entry.file)
+    requireValid(data&&entry.bytes===data.length&&digest(data)===entry.sha256,'PNG-Datei, Größe oder SHA-256 stimmt nicht.')
+    sourceIds.add(entry.id);itemIds.add(entry.itemId);names.add(entry.file)
+    entries.push({id:entry.id,itemId:entry.itemId,sha256:entry.sha256,data})
+  }
+  let remainingPixels=8_388_608
+  return entries.map(({data,...entry})=>{
+    try{
+      const image=portraitPng(data,remainingPixels)
+      remainingPixels-=image.width*image.height
+      return {...entry,...image}
+    }catch{throw new InvalidArchive('Nicht unterstütztes PNG oder Bildbudget überschritten. Erlaubt sind 8-Bit-RGB/RGBA ohne Interlacing, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
+  })
 }
 
 const digest=(zip:Buffer)=>createHash('sha256').update(zip).digest('hex')
@@ -206,6 +243,28 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           const summary={added:result.added.length,unchanged:result.unchanged,conflicts:result.conflicts}
           if(confirm&&result.conflicts.length)return res.code(409).send({...summary,error:'Der Stapel enthält abweichende Vorlagen. Es wurde nichts übernommen.'})
           return {...summary,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
+        }catch(error){
+          if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+          throw error
+        }
+      })
+    }
+    for(const confirm of [false,true]){
+      const path='/api/dm/campaigns/:campaign/item-artwork-archives/'+(confirm?'import':'preview')
+      scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},(req,res)=>{
+        if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
+          return res.code(415).send({error:'ZIP als application/zip senden.'})
+        }
+        const {campaign}=req.params
+        const scope=campaign+':item-artwork:'+digest(req.body),session=sessionId(req.headers.cookie)
+        if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
+          return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
+        }
+        try{
+          const result=itemArtworkBatch(db,campaign,readItemArtwork(req.body),confirm)
+          if(!result)return res.code(404).send({error:'Kampagne nicht gefunden.'})
+          if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Fehlende oder abweichende Gegenstandsverweise. Es wurde kein Bild übernommen.'})
+          return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
           if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
           throw error
