@@ -1,3 +1,4 @@
+import {heroMaxHp} from './health.ts'
 import {combatGear} from './equipment.ts'
 import {resourceFor,spellModifier,spendAbility,type Details} from '../shared/sheet.ts'
 import { createHash } from 'node:crypto'
@@ -6,7 +7,7 @@ import type { FastifyInstance } from 'fastify'
 import { attackHits,effectiveArmor,enterBossPhaseAfterDamage,type BossPhase,type ConditionArmor,type HealingResult } from '../shared/combat.ts'
 import { loadDetails } from './sheets.ts'
 
-type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, startingHp?:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
+type Fighter = {bossPhase?:BossPhase,id:string, name:string, hp:number, maxHp?:number, armor:number, conditionArmor?:ConditionArmor[], hero:boolean}
 type PlayerAttack = {actor:string, target:string, hit:boolean, origin:'dm'|'player'}
 type Battle = {
   revision:number, turn:number, fighters:Fighter[], pending:string|null,
@@ -40,8 +41,8 @@ function readBattle(db:DatabaseSync,campaign:string):Battle|null {
   return row?JSON.parse(String(row.state)):null
 }
 function nameAndId(f:Fighter):Target { return {id:f.id,name:f.name} }
-function healingTargets(battle:Battle){
-  return battle.fighters.filter(f=>f.hero&&f.startingHp!==undefined&&f.hp<f.startingHp)
+function healingTargets(db:DatabaseSync,campaign:string,battle:Battle){
+  return battle.fighters.filter(f=>f.hero&&f.hp<heroMaxHp(db,campaign,f))
 }
 function saveSpentAbility(db:DatabaseSync,character:string,sheet:Details){
   sheet.revision++
@@ -66,8 +67,9 @@ function snapshot(db:DatabaseSync,who:Identity,battle:Battle|null) {
   const heals=sheet.abilities.flatMap((a,index)=>{
     const rule=a.healing
     if(!rule)return []
-    const candidates=healingTargets(battle).filter(f=>rule.target==='party'||f.id===active.id)
-    return [{index,name:a.name,maxRoll:rule.maxRoll,remaining:resourceFor(a,sheet.pools)?.remaining??0,targets:candidates.map(nameAndId)}]
+    const remaining=resourceFor(a,sheet.pools)?.remaining??0
+    const targets=remaining>0?healingTargets(db,who.campaign,battle).filter(f=>rule.target==='party'||f.id===active.id).map(nameAndId):[]
+    return [{index,name:a.name,maxRoll:rule.maxRoll,remaining,targets}]
   })
   return {...base,...(heals.length?{heals}:{}),phase:'attack',targets:targets.map(nameAndId),sheetRevision:sheet.revision,
     modifier:Math.floor((sheet.scores.Stärke-10)/2)+combatGear(db,active).equipmentAttack,
@@ -96,7 +98,7 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
   const actor=battle.fighters[battle.turn]
   if(!actor?.hero || actor.id!==who.character || actor.hp<=0)throw new Rejected(403)
   if(battle.playerHealing)throw new Rejected(409)
-  const target=(body.action==='heal'?healingTargets(battle):battle.fighters.filter(f=>!f.hero&&f.hp>0)).find(f=>f.id===body.target)
+  const target=(body.action==='heal'?healingTargets(db,who.campaign,battle):battle.fighters.filter(f=>!f.hero&&f.hp>0)).find(f=>f.id===body.target)
   if(!target)throw new Rejected(400)
   if(body.action==='heal'){
     if(battle.playerAttack||battle.pending)throw new Rejected(409)
@@ -106,7 +108,7 @@ function mutate(db:DatabaseSync,who:Identity,battle:Battle,body:Action){
     const rule=ability?.healing
     if(!rule||body.amount!>rule.maxRoll||(rule.target==='self'&&target.id!==actor.id))throw new Rejected(400)
     if(!spendAbility(ability,sheet.pools))throw new Rejected(409)
-    const amount=Math.min(body.amount!,target.startingHp!-target.hp)
+    const amount=Math.min(body.amount!,heroMaxHp(db,who.campaign,target)-target.hp)
     const before=target.hp
     target.hp+=amount
     saveSpentAbility(db,who.character,sheet)
@@ -159,17 +161,19 @@ export function playerTurns(app:FastifyInstance,db:DatabaseSync){
       const battle=readBattle(db,who.campaign)
       const key='player:'+who.member+':'+body.requestId
       const payload=JSON.stringify(body,Object.keys(body).sort())
-      const previous=db.prepare('SELECT payload FROM battle_requests WHERE campaign=? AND request=?').get(who.campaign,key)
+      const previous=db.prepare('SELECT payload,healed_amount FROM battle_requests WHERE campaign=? AND request=?').get(who.campaign,key)
+      let healed=previous?.healed_amount==null?null:Number(previous.healed_amount)
       if(previous){
         if(previous.payload!==payload)throw new Rejected(409)
       }else{
         if(!battle)throw new Rejected(409)
         mutate(db,who,battle,body)
-        db.prepare('INSERT INTO battle_requests(campaign,request,payload) VALUES(?,?,?)').run(who.campaign,key,payload)
+        healed=body.action==='heal'?battle.playerHealing!.amount:null
+        db.prepare('INSERT INTO battle_requests(campaign,request,payload,healed_amount) VALUES(?,?,?,?)').run(who.campaign,key,payload,healed)
       }
       const result=snapshot(db,who,battle)
       db.exec('COMMIT')
-      return result
+      return healed===null?result:{...result,healingReceipt:{amount:healed}}
     }catch(error){
       db.exec('ROLLBACK')
       if(error instanceof Rejected)return res.code(error.status).send()

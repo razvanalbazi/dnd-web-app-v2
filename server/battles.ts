@@ -1,3 +1,4 @@
+import {heroMaxHp} from './health.ts'
 import {armorProfile} from './armor-profiles.ts'
 import {ruleProfile} from './rule-profiles.ts'
 import {classArmorFor} from './class-profiles.ts'
@@ -7,7 +8,7 @@ import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 type EnemyInput={bossPhase?:BossPhaseConfig,name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
-type Fighter={bossPhase?:BossPhase,startingHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
+type Fighter={bossPhase?:BossPhase,startingHp?:number,maxHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
 type Battle={playerHealing?:HealingResult,acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
 type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
@@ -18,9 +19,9 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
  CREATE TABLE battle_requests(campaign TEXT NOT NULL,request TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(campaign,request));
  PRAGMA user_version=4;COMMIT;`)
  const url='/api/dm/campaigns/:campaign/battle'
- const withGear=(b:Battle|null)=>b?{...b,fighters:b.fighters.map(f=>({...f,...combatGear(db,f),...classArmorFor(db,f)}))}:null
+ const withGear=(b:Battle|null,fighterCampaign:string)=>b?{...b,fighters:b.fighters.map(f=>({...f,...(f.hero?{maxHp:heroMaxHp(db,fighterCampaign,f)}:{}),...combatGear(db,f),...classArmorFor(db,f)}))}:null
  const read=(id:string):Battle|null=>{const row=db.prepare('SELECT state FROM battles WHERE campaign=?').get(id);return row?JSON.parse(String(row.state)):null}
- app.get<{Params:{campaign:string}}>(url,(req)=>({battle:withGear(read(req.params.campaign)),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
+ app.get<{Params:{campaign:string}}>(url,(req)=>({battle:withGear(read(req.params.campaign),req.params.campaign),history:db.prepare('SELECT state FROM battle_history WHERE campaign=? ORDER BY rowid DESC').all(req.params.campaign).map(row=>JSON.parse(String(row.state)) as Battle)}))
  app.post<{Params:{campaign:string},Body:Input}>(url,{bodyLimit:32768},(req,res)=>{
   const id=req.params.campaign,b=req.body
   if(!b||typeof b.requestId!=='string'||!/^[-a-f0-9]{36}$/.test(b.requestId))return res.code(400).send()
@@ -29,7 +30,7 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
   try{
    let battle=read(id)
    const previous=db.prepare('SELECT payload FROM battle_requests WHERE campaign=? AND request=?').get(id,b.requestId)
-   if(previous){db.exec('ROLLBACK');return previous.payload===JSON.stringify(b)?{battle:withGear(battle)}:res.code(409).send()}
+   if(previous){db.exec('ROLLBACK');return previous.payload===JSON.stringify(b)?{battle:withGear(battle,id)}:res.code(409).send()}
    const last=db.prepare("SELECT MAX(CAST(json_extract(state,'$.revision') AS INTEGER)) AS revision FROM battle_history WHERE campaign=?").get(id)
    const revision=battle?.revision??Number(last?.revision??0)
    if(revision!==b.revision){db.exec('ROLLBACK');return res.code(409).send()}
@@ -47,10 +48,10 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
     const {baseArmor}=ruleProfile(db,id)
     const fighters:Fighter[]=b.heroes.map((h,i)=>{
       if(typeof h!=='string')throw new RangeError()
-      const row=db.prepare('SELECT name,hp FROM characters WHERE id=? AND campaign=?').get(h,id)
+      const row=db.prepare('SELECT name,hp,COALESCE(max_hp,hp) AS maxHp FROM characters WHERE id=? AND campaign=?').get(h,id)
       if(!row)throw new RangeError()
       const hp=Number(row.hp)
-      return {id:h,name:String(row.name),hp,startingHp:hp,armor:normalizedBaseArmor(baseArmor,armorProfile(db,id,h).source),initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
+      return {id:h,name:String(row.name),hp,startingHp:hp,maxHp:Number(row.maxHp),armor:normalizedBaseArmor(baseArmor,armorProfile(db,id,h).source),initiative:b.initiatives[i],hero:true,portrait:b.heroPortraits?.[i]??undefined}
     })
     for(const [i,enemy] of enemies.entries()){
       if(!enemy||typeof enemy.name!=='string'||!enemy.name.trim()||enemy.name.length>100||
@@ -149,13 +150,13 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
    }
    battle.revision++
    db.prepare('INSERT INTO battles VALUES (?,?) ON CONFLICT(campaign) DO UPDATE SET state=excluded.state').run(id,JSON.stringify(battle))
-   db.prepare('INSERT INTO battle_requests VALUES (?,?,?)').run(id,b.requestId,JSON.stringify(b))
+   db.prepare('INSERT INTO battle_requests(campaign,request,payload) VALUES (?,?,?)').run(id,b.requestId,JSON.stringify(b))
    if(b.action==='finish'){
-    db.prepare('INSERT INTO battle_history VALUES (?,?,?)').run(randomUUID(),id,JSON.stringify(withGear(battle)))
+    db.prepare('INSERT INTO battle_history VALUES (?,?,?)').run(randomUUID(),id,JSON.stringify(withGear(battle,id)))
     db.prepare('DELETE FROM battles WHERE campaign=?').run(id)
     db.exec('COMMIT');return {battle:null,revision:battle.revision}
    }
-   const result=withGear(battle)
+   const result=withGear(battle,id)
    db.exec('COMMIT');return {battle:result,revision:battle.revision}
   }catch(err){db.exec('ROLLBACK');if(err instanceof RangeError)return res.code(400).send();throw err}
  })

@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 type Target = {id:string,name:string}
 type Heal = {index:number,name:string,maxRoll:number,remaining:number,targets:Target[]}
-type Turn =
+type Turn = {healingReceipt?:{amount:number}} & (
   | {phase:'inactive'|'waiting'}
   | {phase:'done',actor:string,revision:number,hit?:boolean,healed?:number}
   | {phase:'damage',actor:string,revision:number,pendingTarget:Target}
   | {phase:'attack',actor:string,revision:number,sheetRevision:number,targets:Target[],modifier:number,heals?:Heal[],
-      abilities:{name:string,index:number,remaining:number,attackBonus:number,poolName?:string,spellAttribute?:string,modifier?:number}[]}
+      abilities:{name:string,index:number,remaining:number,attackBonus:number,poolName?:string,spellAttribute?:string,modifier?:number}[]})
 
 function scope(turn:Turn) {
   if(!('actor' in turn))return turn.phase
@@ -131,7 +131,9 @@ export function PlayerTurn(){
       latest.current=scope(next)
       setTurn(next)
       const confirmedHere='actor' in next && next.actor===body.actor && next.revision===body.revision+1
-      setNotice({scope:scope(next),text:confirmedHere?(body.action==='damage'?'Schaden bestätigt.':body.action==='heal'?'Heilung bestätigt.':'Angriff bestätigt.'):''})
+      const receipt=next.healingReceipt
+      setNotice({scope:scope(next),text:receipt?'Heilung bestätigt: +'+receipt.amount+' LP.':
+        confirmedHere?(body.action==='damage'?'Schaden bestätigt.':'Angriff bestätigt.'):''})
     }catch{
       if(!alive.current)return
       reconcile.current=true

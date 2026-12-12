@@ -29,7 +29,7 @@ function populate(db:DatabaseSync,id:string,size:number){
     details.scores[hero.attribute]=16
     details.pools=[{id:'fokus',name:'Fokus',maximum:2,remaining:2,recovery:'short'}]
     details.abilities=[{name:hero.ability,description:'Ein gezielter Angriff am Wehr.',maximum:1,remaining:1,recovery:'short',poolId:'fokus',attackBonus:1,...(hero.spell?{spellAttribute:hero.spell}:{})}]
-    db.prepare('INSERT INTO characters(id,campaign,name,hp,archetype,level) VALUES(?,?,?,?,?,?)').run(character,id,hero.name,hero.hp,hero.role,2)
+    db.prepare('INSERT INTO characters(id,campaign,name,hp,archetype,level,max_hp) VALUES(?,?,?,?,?,?,?)').run(character,id,hero.name,hero.hp,hero.role,2,hero.hp)
     db.prepare('INSERT INTO character_details(character,contents) VALUES(?,?)').run(character,JSON.stringify(details))
     book.run(id,randomUUID(),'gold-give',character,null,3)
   }

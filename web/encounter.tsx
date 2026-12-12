@@ -2,7 +2,7 @@ import {effectiveArmor,type BossPhase,type ConditionArmor,type HealingResult} fr
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, portrait?:string|null, conditions?:string[]}
+type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, maxHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {playerHealing?:HealingResult,
   fighters:Fighter[]
   turn:number
@@ -183,6 +183,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
         <div className="dm-panel-heading"><h3>Initiative</h3><span>Runde {battle.round}</span></div>
         <ul>{battle.fighters.map((fighter,i)=>{
           const isActor=i===battle.turn
+          const maximum=fighter.maxHp??fighter.startingHp
           return <li key={fighter.id} className={isActor?'current-fighter':''}>
             <button type="button" disabled={isActor||busy} aria-label={isActor?fighter.name+' am Zug':fighter.name+' als Ziel wählen'}
               aria-pressed={!isActor&&target?.id===fighter.id} onClick={()=>setChoice(fighter.id)}>
@@ -192,9 +193,9 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
               <span className="initiative-value" aria-label={'Initiative '+fighter.initiative}>{fighter.initiative}</span>
               <span className="fighter-name"><b>{fighter.name}</b><small>{isActor?'Am Zug':target?.id===fighter.id?'Ziel gewählt':fighter.hero?'Held':'Gegner'}</small></span>
               <span className="fighter-hp">{fighter.hp} LP
-                {typeof fighter.startingHp==='number' && fighter.startingHp>0&&<progress
-                  aria-label={'Lebenspunkte '+fighter.name} value={Math.min(fighter.hp,fighter.startingHp)} max={fighter.startingHp}
-                  title={fighter.hp+' LP · Begegnungsbeginn: '+fighter.startingHp+' LP'}/>}
+                {typeof maximum==='number' && maximum>0&&<progress
+                  aria-label={'Lebenspunkte '+fighter.name} value={Math.min(fighter.hp,maximum)} max={maximum}
+                  title={fighter.hp+' von '+maximum+' LP'}/>}
               </span>
             </button>
             {fighter.hero&&<small>RK gesamt {effectiveArmor(fighter)}{!!fighter.equipmentAttack&&' · Waffenbonus +'+fighter.equipmentAttack}</small>}

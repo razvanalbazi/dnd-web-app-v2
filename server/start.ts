@@ -3,6 +3,7 @@ import {campaignBook} from './campaign-book.ts'
 import {quests} from './quests.ts'
 import {npcs} from './npcs.ts'
 import {migrateEquipment} from './equipment.ts'
+import {migrateHealth} from './health.ts'
 import {armorProfiles} from './armor-profiles.ts'
 import {ruleProfiles} from './rule-profiles.ts'
 import {classProfiles,migrateClassFeatures} from './class-profiles.ts'
@@ -42,7 +43,7 @@ const key = digest(readFileSync(keyPath, 'utf8'))
 const db = new DatabaseSync(join(dir, 'spieltisch.sqlite'))
 const version = db.prepare('PRAGMA user_version').get()?.user_version
 if (version === 0) db.exec('BEGIN; CREATE TABLE sessions (token TEXT PRIMARY KEY, expires INTEGER NOT NULL); PRAGMA user_version=1; COMMIT;')
-else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10 && version !== 11 && version !== 12 && version !== 13 && version !== 14 && version !== 15 && version !== 16 && version !== 17 && version !== 18 && version !== 19 && version !== 20 && version !== 21 && version !== 22 && version !== 23 && version !== 24 && version !== 25) throw new Error('Unbekannte Datenbankversion')
+else if (version !== 1 && version !== 2 && version !== 3 && version !== 4 && version !== 5 && version !== 6 && version !== 7 && version !== 8 && version !== 9 && version !== 10 && version !== 11 && version !== 12 && version !== 13 && version !== 14 && version !== 15 && version !== 16 && version !== 17 && version !== 18 && version !== 19 && version !== 20 && version !== 21 && version !== 22 && version !== 23 && version !== 24 && version !== 25 && version !== 26) throw new Error('Unbekannte Datenbankversion')
 const app = Fastify({ bodyLimit: 4096, ...(https?{https}:{}) })
 app.addHook('onRequest', async (req, reply) => {
   if (req.headers.host !== authority) return reply.code(403).send()
@@ -103,6 +104,7 @@ ferryDemo(app,db)
 migrateClassFeatures(db)
 ruleProfiles(app,db)
 armorProfiles(app,db)
+migrateHealth(db)
 await app.register(assets, {root:resolve(process.env.BUILD_DIR ?? 'dist')})
 for (const path of ['/dm','/player','/display']) app.get(path, (_, reply) => reply.sendFile('index.html'))
 app.addHook('onClose', async () => db.close())

@@ -58,12 +58,18 @@ test('Physische Heilung respektiert Ziel, LP-Grenze, Zug und gemeinsamen Ressour
     expect((await dm(sheetPath,{...initial,action:'edit',editorVersion:3,abilities:[...initial.abilities,second]})).status()).toBe(200)
     expect((await dm(sheetPath,{...initial,revision:initial.revision+1,action:'edit',editorVersion:2,abilities:[]})).status()).toBe(409)
     await expect(player.getByText(/Heilung · Selbst oder verbündete Figur · Physisches Ergebnis bis 8/)).toBeVisible()
+    const friendEditor=page.getByLabel('Charakter: Taro',{exact:true}).locator('xpath=ancestor::form[1]')
+    await friendEditor.getByLabel('Lebenspunkte',{exact:true}).fill('8')
+    await friendEditor.getByLabel('LP-Maximum',{exact:true}).fill('15')
+    const changed=page.waitForResponse(r=>r.url()===origin+prefix+'/characters/'+friend&&r.request().method()==='POST')
+    await friendEditor.getByRole('button',{name:'Speichern',exact:true}).click()
+    expect((await changed).status()).toBe(204)
     const battle=async()=>(await get(prefix+'/battle')).battle
     const command=async(data:object)=>expect((await dm('/battle',{revision:(await battle()).revision,requestId:randomUUID(),...data})).ok()).toBe(true)
     expect((await dm('/battle',{action:'start',revision:0,requestId:randomUUID(),heroes:[healer,friend],initiatives:[18,10,2],
       enemies:[{name:'Trainingswache',hp:20,armor:12,initiative:2}]})).ok()).toBe(true)
     await command({action:'player-actions',enabled:true})
-    await command({action:'correct',target:friend,amount:13,reason:'Synthetischer Testschaden'})
+    expect((await battle()).fighters.find((f:{id:string})=>f.id===friend)).toMatchObject({hp:8,startingHp:8,maxHp:15})
     await command({action:'correct',target:healer,amount:9,reason:'Synthetischer Testschaden'})
     const path=origin+'/api/player/turn'
     const turn=async()=>(await(await player.request.get(path)).json())
@@ -86,8 +92,8 @@ test('Physische Heilung respektiert Ziel, LP-Grenze, Zug und gemeinsamen Ressour
     const healed=await sent
     expect(healed.status()).toBe(200)
     expect((await play(player,healed.request().postDataJSON())).status()).toBe(200)
-    await expect(player.getByText(/Heilung angewendet: \+2 LP/)).toBeVisible()
-    await expect(page.getByText('Heilung abgeschlossen · Taro +2 LP',{exact:true})).toBeVisible()
+    await expect(player.getByText(/Heilung angewendet: \+7 LP/)).toBeVisible()
+    await expect(page.getByText('Heilung abgeschlossen · Taro +7 LP',{exact:true})).toBeVisible()
     await expect(page.getByRole('button',{name:'Angriff auswerten'})).toBeDisabled()
     expect((await profile(ally)).hp).toBe(15)
     expect((await profile(player)).details.pools[0].remaining).toBe(1)
@@ -105,7 +111,81 @@ test('Physische Heilung respektiert Ziel, LP-Grenze, Zug und gemeinsamen Ressour
     const final=await profile(player)
     expect(final.hp).toBe(13)
     expect(final.details.pools[0].remaining).toBe(0)
+    await command({action:'correct',target:friend,amount:10,reason:'Verletztes Ziel für Datenschutzprüfung'})
+    await command({action:'next'});await command({action:'next'});await command({action:'next'})
+    const depleted=await turn()
+    expect(depleted.heals).toMatchObject([{remaining:0,targets:[]},{remaining:0,targets:[]}])
+    expect(JSON.stringify(depleted)).not.toContain(friend)
+    expect(JSON.stringify(depleted)).not.toContain('Taro')
   }finally{
     await Promise.all([player.close(),ally.close()])
+  }
+})
+
+test('Eine verlorene Heilquittung bleibt nach dem Zugwechsel nur für den Auftraggeber abrufbar',async({page,browser})=>{
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden'}).click()
+  const origin=new URL(page.url()).origin,headers={origin}
+  const post=(path:string,data:object)=>page.request.post(origin+path,{headers,data})
+  const {id}=await(await post('/api/dm/campaigns',{name:'Quittungsprobe'})).json()
+  const prefix='/api/dm/campaigns/'+id
+  const dm=(path:string,data:object)=>post(prefix+path,data)
+  const detail=async()=>(await(await page.request.get(origin+prefix)).json())
+  const healer=await browser.newPage(),friend=await browser.newPage()
+  async function setup(p:Page,name:string,hp:number){
+    expect((await dm('/characters',{name,hp,maxHp:15})).status()).toBe(204)
+    const {code}=await(await dm('/invite',{})).json()
+    expect((await p.request.post(origin+'/api/player/join',{headers,data:{code,name}})).status()).toBe(204)
+    const {characters,members}=await detail()
+    const character=characters.find((h:{name:string})=>h.name===name)
+    const member=members.find((m:{name:string})=>m.name===name)
+    expect((await dm('/members/'+member.id,{character:character.id})).status()).toBe(204)
+    await p.goto(origin+'/player')
+    return character
+  }
+  try{
+    const a=await setup(healer,'Heilerin',12)
+    const b=await setup(friend,'Gefährte',8)
+    const healing={name:'Feldverband',description:'',maximum:1,remaining:1,recovery:'short',healing:{target:'party',maxRoll:8}}
+    expect((await dm('/characters/'+a.id+'/sheet',{...a.details,action:'edit',editorVersion:3,abilities:[healing]})).status()).toBe(200)
+    expect((await dm('/battle',{action:'start',revision:0,requestId:randomUUID(),heroes:[a.id,b.id],initiatives:[18,10,2],
+      enemies:[{name:'Übungsgegner',hp:12,armor:12,initiative:2}]})).ok()).toBe(true)
+    const battle=async()=>(await(await page.request.get(origin+prefix+'/battle')).json()).battle
+    const command=async(data:object)=>expect((await dm('/battle',{revision:(await battle()).revision,requestId:randomUUID(),...data})).ok()).toBe(true)
+    await command({action:'player-actions',enabled:true})
+    const path=origin+'/api/player/turn'
+    let originalOrder:Record<string,unknown>|undefined
+    let originalReceipt:unknown,afterNext:number|undefined
+    await healer.route(path,async route=>{
+      if(route.request().method()!=='POST'||originalOrder){await route.continue();return}
+      originalOrder=route.request().postDataJSON()
+      const first=await route.fetch()
+      const data=await first.json()
+      originalReceipt=data.healingReceipt
+      await command({action:'next'})
+      afterNext=(await battle()).revision
+      await route.abort()
+    })
+    const field=healer.getByRole('group',{name:'Heilung',exact:true})
+    await field.getByLabel('Verletztes Heilziel').selectOption(b.id)
+    await field.getByLabel('Physisch gewürfelte Heilung').fill('8')
+    const retry=healer.waitForResponse(r=>r.url()===path&&r.request().method()==='POST'&&r.ok())
+    await field.getByRole('button',{name:'Heilung senden'}).click()
+    expect(await(await retry).json()).toEqual({phase:'waiting',healingReceipt:{amount:7}})
+    await expect(healer.getByText('Heilung bestätigt: +7 LP.',{exact:true})).toBeVisible()
+    expect(originalReceipt).toEqual({amount:7})
+    expect((await battle()).revision).toBe(afterNext)
+    expect((await detail()).characters).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:a.id,details:expect.objectContaining({abilities:[expect.objectContaining({remaining:0})]})}),
+      expect.objectContaining({id:b.id,hp:15,maxHp:15})
+    ]))
+    const replay=(p:Page,data:object)=>p.request.post(path,{headers,data})
+    expect((await replay(friend,originalOrder!)).status()).toBe(403)
+    expect((await replay(healer,{...originalOrder,amount:4})).status()).toBe(409)
+    await command({action:'finish'})
+    expect(await(await replay(healer,originalOrder!)).json()).toEqual({phase:'inactive',healingReceipt:{amount:7}})
+  }finally{
+    await Promise.all([healer.close(),friend.close()])
   }
 })

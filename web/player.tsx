@@ -10,7 +10,7 @@ import { attributes, type Details } from '../shared/sheet.js'
 type Item = ItemTraits & {id:string,name:string,description:string,quantity:number,equipped:boolean}
 import {ClassFeatureList} from './class-profiles.js'
 import {defaultBaseArmor,effectiveArmor,normalizedBaseArmor,type ArmorSource,type ClassFeatureStatus} from '../shared/combat.js'
-type Sheet = { armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Sheet = { armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -78,6 +78,7 @@ export function Player() {
         <img className="portrait" src="/art/wanderer.webp" alt="Illustration einer vermummten reisenden Person"/>
         <div className="hero-identity"><h2>{sheet.hero}</h2><p>{sheet.archetype ? sheet.archetype+' · ' : ''}Stufe {sheet.level}</p>{sheet.classProfile&&<p>{[sheet.classProfile.name,sheet.classProfile.specialization].filter(Boolean).join(' · ')}</p>}</div>
         <div className="vital"><span aria-hidden="true">♥</span> <strong>{sheet.hp}</strong> Lebenspunkte</div>
+        <small>LP-Maximum {sheet.maxHp}</small>
       </section>
       <PublishedHandout handout={sheet.handout}/>
       {!!sheet.quests?.length&&<PlayerQuests quests={sheet.quests}/>}

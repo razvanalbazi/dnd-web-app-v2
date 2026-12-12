@@ -16,7 +16,7 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect((await request.post(origin+'/api/login',{headers:{origin},data:{key:readFileSync(join(dir,'dm-key'),'utf8')}})).status()).toBe(204)
   const {id}=await(await request.post(origin+'/api/dm/campaigns',{headers:{origin},data:{name:'Archiv'}})).json()
   const url=origin+'/api/dm/campaigns/'+id
-  expect((await request.post(url+'/characters',{headers:{origin},data:{name:'Enna',hp:12}})).status()).toBe(204)
+  expect((await request.post(url+'/characters',{headers:{origin},data:{name:'Enna',hp:12,maxHp:17}})).status()).toBe(204)
   const post=(path:string,data:object)=>request.post(origin+path,{headers:{origin},data})
   const prefix='/api/dm/campaigns/'+id
   expect(await(await post(prefix+'/rule-profile',{baseArmor:14,revision:0})).json()).toEqual({baseArmor:14,revision:1})
@@ -149,6 +149,7 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect(await(await request.get(origin+'/api/player')).json()).toMatchObject({hero:'Enna',hp:12,classProfile:{name:'Wegkundige',specialization:'Passwacht'},inventory:[{name:'Messinglaterne',quantity:1},{name:'Reiselicht',quantity:1}]})
   expect((await post(prefix+'/grants',grant)).status()).toBe(204)
   const restoredSheet=await(await request.get(origin+'/api/player')).json()
+  expect(restoredSheet.maxHp).toBe(17)
   expect(restoredSheet.baseArmor).toBe(14)
   expect(restoredSheet.armorSource).toEqual(armorSource)
   expect(restoredSheet.classFeatures).toEqual([{name:'Kiespanzer',level:1,armor:2,scope:'class',active:true}])

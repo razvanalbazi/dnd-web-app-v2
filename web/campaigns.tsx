@@ -16,9 +16,9 @@ import {Encounter} from './encounter.js'
 import {Projection} from './projection.js'
 import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
-type Profile = {archetype:string,level:number}
+type Profile = {archetype:string,level:number,maxHp?:number}
 import type {ArmorProfile,ClassFeatureStatus,RuleProfile} from '../shared/combat.js'
-type Hero=Named & Profile & {armorProfile:ArmorProfile,classFeatures:ClassFeatureStatus[],hp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
+type Hero=Named & Profile & {armorProfile:ArmorProfile,classFeatures:ClassFeatureStatus[],hp:number,maxHp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
 type Campaign=Named & {ruleProfile:RuleProfile,demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
@@ -30,11 +30,11 @@ function Editor({label,hp,initial='',profile,save}:{label:string,hp?:number,init
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();const form=e.currentTarget,data=new FormData(form)
   setBusy(true)
-  try{await save(String(data.get('name')),Number(data.get('hp')),profile ? {archetype:String(data.get('archetype')),level:Number(data.get('level'))} : undefined);if(!initial)form.reset();setError('')}
+  try{await save(String(data.get('name')),Number(data.get('hp')),profile ? {archetype:String(data.get('archetype')),level:Number(data.get('level')),maxHp:data.get('maxHp')?Number(data.get('maxHp')):undefined} : undefined);if(!initial)form.reset();setError('')}
   catch(e){setError(e instanceof Error?e.message:'Speichern fehlgeschlagen.')}
   finally{setBusy(false)}
  }
- return <form className={hp===undefined?'dm-editor compact-editor':'dm-editor hero-editor'} onSubmit={submit}><label>{label}<input required name="name" maxLength={100} defaultValue={initial}/></label>{hp!==undefined&&<label>Lebenspunkte<input type="number" name="hp" required min="0" max="9999" defaultValue={hp}/></label>}{profile&&<><label>Klasse<input name="archetype" maxLength={80} defaultValue={profile.archetype}/></label><label>Stufe<input name="level" type="number" required min={1} max={20} defaultValue={profile.level}/></label></>}<button disabled={busy}>Speichern</button><span role="alert">{error}</span></form>
+ return <form className={hp===undefined?'dm-editor compact-editor':'dm-editor hero-editor'} onSubmit={submit}><label>{label}<input required name="name" maxLength={100} defaultValue={initial}/></label>{hp!==undefined&&<label>Lebenspunkte<input type="number" name="hp" required min="0" max="9999" defaultValue={hp}/></label>}{profile&&<><label>LP-Maximum<input type="number" name="maxHp" min={0} max={9999} defaultValue={profile.maxHp} placeholder="Aktuelle LP bei Anlage"/></label><label>Klasse<input name="archetype" maxLength={80} defaultValue={profile.archetype}/></label><label>Stufe<input name="level" type="number" required min={1} max={20} defaultValue={profile.level}/></label></>}<button disabled={busy}>Speichern</button><span role="alert">{error}</span></form>
 }
 export function Campaigns(){
  const [list,setList]=useState<Named[]>([]),[active,setActive]=useState<Campaign>(),[link,setLink]=useState(''),[error,setError]=useState('')

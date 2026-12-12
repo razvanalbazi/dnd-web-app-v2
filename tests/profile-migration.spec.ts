@@ -15,6 +15,7 @@ test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', a
     CREATE TABLE sessions(token TEXT PRIMARY KEY,expires INTEGER NOT NULL);
     CREATE TABLE scenes(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),draft TEXT NOT NULL DEFAULT '',published TEXT,grid INTEGER NOT NULL DEFAULT 48,black INTEGER NOT NULL DEFAULT 1,invite TEXT,expires INTEGER,sessionExpires INTEGER,session TEXT);
     CREATE TABLE battles(campaign TEXT PRIMARY KEY,state TEXT NOT NULL);
+    CREATE TABLE battle_requests(campaign TEXT NOT NULL,request TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(campaign,request));
     INSERT INTO campaigns VALUES ('alt','Alte Runde');
     INSERT INTO characters VALUES ('figur','alt','Runa',17);
     PRAGMA user_version=4;`)
@@ -30,12 +31,12 @@ test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', a
     const url='/api/dm/campaigns/alt/characters/figur'
     const reader=new DatabaseSync(join(dir,'spieltisch.sqlite'),{readOnly:true})
     try {
-      const view=()=>reader.prepare('SELECT name,hp,archetype,level FROM characters WHERE id=?').get('figur')
-      expect(view()).toMatchObject({name:'Runa',hp:17,archetype:'',level:1})
+      const view=()=>reader.prepare('SELECT name,hp,max_hp,archetype,level FROM characters WHERE id=?').get('figur')
+      expect(view()).toMatchObject({name:'Runa',hp:17,max_hp:17,archetype:'',level:1})
       expect((await post(url,{name:'Runa',hp:17,archetype:'Späherin',level:4})).status()).toBe(204)
       expect((await post(url,{name:'Runa',hp:15})).status()).toBe(204)
       expect((await post(url,{name:'Runa',hp:12,level:21})).status()).toBe(400)
-      expect(view()).toMatchObject({hp:15,archetype:'Späherin',level:4})
+      expect(view()).toMatchObject({hp:15,max_hp:17,archetype:'Späherin',level:4})
       const oldAbility={name:'Wachblick',description:'',maximum:3,remaining:2,recovery:'short'}
       const scores={Stärke:10,Geschicklichkeit:11,Konstitution:12,Intelligenz:13,Weisheit:14,Charisma:15}
       const writer=new DatabaseSync(join(dir,'spieltisch.sqlite'))
