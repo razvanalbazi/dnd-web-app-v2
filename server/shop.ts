@@ -1,3 +1,4 @@
+import {itemOperationAllowed,type ItemCardProfile} from '../shared/blueprint-item.ts'
 import { createHash,randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import type { DatabaseSync } from 'node:sqlite'
@@ -117,6 +118,11 @@ function services(db:DatabaseSync,campaign:string,publicOnly:boolean){
     recipes:visible.filter(r=>r.kind==='craft').map(r=>({id:r.id,inputItemId:r.input,inputName:r.inputName,inputQuantity:r.quantity,outputItemId:r.output,outputName:r.outputName,fee:r.price,open:r.open===1}))
   }
 }
+function requireItemOperation(db:DatabaseSync,campaign:string,id:unknown,operation:'trade'|'craft-input'|'craft-output'){
+  const row=db.prepare('SELECT card FROM blueprint_item_cards WHERE campaign=? AND item=?').get(campaign,String(id))
+  const card=typeof row?.card==='string'?JSON.parse(row.card) as ItemCardProfile:undefined
+  if(!itemOperationAllowed(card,operation))throw new Refused(422)
+}
 function changeService(db:DatabaseSync,campaign:string,b:ServiceCommand){
   if(!uuid(b?.requestId))throw new Refused(400)
   if(b.action==='buyback'){
@@ -136,13 +142,20 @@ function changeService(db:DatabaseSync,campaign:string,b:ServiceCommand){
   }
   const id='offerId' in b?b.offerId:randomUUID()
   if(b.action==='open-recipe'){
+    const service=db.prepare("SELECT input,output FROM shop_services WHERE campaign=? AND id=? AND kind='craft'").get(campaign,id)
+    if(!service)throw new Refused(404)
+    requireItemOperation(db,campaign,service.input,'craft-input')
+    requireItemOperation(db,campaign,service.output,'craft-output')
     if(!db.prepare("UPDATE shop_services SET open=1 WHERE campaign=? AND id=? AND kind='craft'").run(campaign,id).changes)throw new Refused(404)
   }else if(b.action==='close-service'){
     if(!db.prepare('UPDATE shop_services SET open=0 WHERE campaign=? AND id=?').run(campaign,id).changes)throw new Refused(404)
   }else if(b.action==='buyback'){
+    requireItemOperation(db,campaign,b.itemId,'trade')
     if(!db.prepare(`INSERT INTO shop_services(campaign,id,kind,input,quantity,price,stock)
       SELECT campaign,?,'sell',id,1,?,? FROM items WHERE campaign=? AND id=?`).run(id,b.price,b.stock,campaign,b.itemId).changes)throw new Refused(404)
   }else{
+    requireItemOperation(db,campaign,b.inputItemId,'craft-input')
+    requireItemOperation(db,campaign,b.outputItemId,'craft-output')
     if(!db.prepare(`INSERT INTO shop_services(campaign,id,kind,input,quantity,output,price)
       SELECT i.campaign,?,'craft',i.id,?,o.id,? FROM items i JOIN items o ON o.campaign=i.campaign
       WHERE i.id=? AND o.id=? AND i.campaign=?`).run(id,b.inputQuantity,b.fee,b.inputItemId,b.outputItemId,campaign).changes)throw new Refused(404)
@@ -165,6 +178,7 @@ function changeOffer(db:DatabaseSync,campaign:string,b:Command){
   }
   let id:string
   if(b.action==='offer'){
+    requireItemOperation(db,campaign,b.itemId,'trade')
     id=randomUUID()
     if(!db.prepare(`INSERT INTO shop_offers(id,campaign,item,price,stock)
       SELECT ?,campaign,id,?,? FROM items WHERE campaign=? AND id=?`).run(id,b.price,b.stock,campaign,b.itemId).changes)throw new Refused(404)
@@ -195,6 +209,8 @@ function purchase(db:DatabaseSync,cookie:string|undefined,b:Purchase,kind:'buy'|
       FROM shop_services s WHERE s.id=? AND s.campaign=? AND s.kind=?`).get(b.offerId,who.campaign,kind)
     if(!service)throw new Refused(404)
     if(!service.open||service.price!==b.expectedPrice)throw new Refused(409)
+    requireItemOperation(db,who.campaign,service.input,kind==='sell'?'trade':'craft-input')
+    if(kind==='craft')requireItemOperation(db,who.campaign,service.output,'craft-output')
     const held=inventoryFor(db,who.character).find(item=>item.id===service.input)
     if(!held||Number(held.quantity)-Number(held.equipped)<Number(service.quantity))throw new Refused(409)
     if(kind==='sell'&&Number(service.available)<=0)throw new Refused(409)
@@ -208,6 +224,7 @@ function purchase(db:DatabaseSync,cookie:string|undefined,b:Purchase,kind:'buy'|
   const offer=db.prepare(`SELECT o.item,o.open,o.price,${remaining} AS available FROM shop_offers o WHERE o.id=? AND o.campaign=?`)
     .get(b.offerId,who.campaign)
   if(!offer)throw new Refused(404)
+  requireItemOperation(db,who.campaign,offer.item,'trade')
   if(!offer.open||offer.price!==b.expectedPrice||Number(offer.available)<=0||goldFor(db,who.character)<b.expectedPrice)throw new Refused(409)
   db.prepare('INSERT INTO shop_purchases(campaign,member,request,character,offer,price) VALUES(?,?,?,?,?,?)')
     .run(who.campaign,who.member,b.requestId,who.character,b.offerId,b.expectedPrice)
