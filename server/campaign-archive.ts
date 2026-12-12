@@ -123,7 +123,7 @@ function readPortraitArchive(zip:Buffer):ImportedPortrait{
   requireValid(record(entry,['id','kind','file','classId'])&&sourceItemId(entry.id)&&entry.kind==='portrait'&&entry.file==='portrait.png'&&sourceItemId(entry.classId),
     'Ungültiger Medienverweis.')
   try{return {...portraitPng(data),sourceId:entry.id,classId:entry.classId,sourceHash}}
-  catch{throw new InvalidArchive('Das Porträt muss ein gültiges, unterstütztes PNG im zulässigen Größenbereich sein.')}
+  catch{throw new InvalidArchive('Porträt-PNG nicht lesbar oder nicht unterstützt. Verwende nicht-interlaced 8-Bit-RGB/RGBA bis 5 MiB, höchstens 2048 Pixel pro Achse und insgesamt 2.097.152 Pixel. Als Zusatzdaten sind nur pHYs-Auflösungsangaben erlaubt. sRGB und gAMA werden nicht unterstützt.')}
 }
 
 const digest=(zip:Buffer)=>createHash('sha256').update(zip).digest('hex')

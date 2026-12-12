@@ -555,6 +555,13 @@ test('Medien-ZIP ergänzt eine vorhandene Klasse; nur die gebundene Spielerfigur
   const invalid=[media(bitmap,'Unbekannt'),media(bitmap,klass.id,'0'.repeat(64)),media(Buffer.concat([bitmap,Buffer.from([0])])),
     media(Buffer.concat([signature,pngChunk('IHDR',hugeHeader),idat,end])),media(Buffer.from('Kein PNG'))]
   for(const image of invalid)expect((await page.request.post(mediaBase+'/preview',{headers,data:image})).status()).toBe(400)
+  const colorChunks=[pngChunk('sRGB',Buffer.from([0])),pngChunk('gAMA',Buffer.from([0,0,177,143]))]
+  for(const colorChunk of colorChunks){
+    const png=Buffer.concat([signature,pngChunk('IHDR',header),colorChunk,idat,end])
+    const response=await page.request.post(mediaBase+'/preview',{headers,data:media(png)})
+    expect(response.status()).toBe(400)
+    expect((await response.json()).error).toMatch(/8-Bit-RGB\/RGBA.*pHYs.*sRGB und gAMA/)
+  }
   const packaged=media()
   expect((await page.request.post(mediaBase+'/import',{headers,data:packaged})).status()).toBe(409)
   const mediaTicket=(await(await page.request.post(mediaBase+'/preview',{headers,data:packaged})).json()).ticket
