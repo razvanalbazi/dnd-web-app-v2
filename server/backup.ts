@@ -1,3 +1,4 @@
+import {restoreMapVisiblePixels,verifyMapImagesBackup} from './map-images.ts'
 import {CATALOGUE_MAP_SCHEMA_VERSION} from './catalogue-map.ts'
 import {ATMOSPHERE_PROJECTION_SCHEMA_VERSION} from './atmosphere-projection.ts'
 import {readSceneTemplates} from '../shared/scene-template.ts'
@@ -36,6 +37,7 @@ async function verify(db:DatabaseSync,verifyCodec=false){
  if(version>=10){
   db.prepare('SELECT campaign,id,width,height,rgb FROM map_images LIMIT 0').all()
   db.prepare('SELECT campaign,draft,live,mask,rendered,revision FROM map_layers LIMIT 0').all()
+  verifyMapImagesBackup(db)
  }
  if(version>=11)db.prepare('SELECT campaign,title,body,revision,published_title,published_body FROM handouts LIMIT 0').all()
  if(version>=12)db.prepare('SELECT campaign,title,body FROM display_handouts LIMIT 0').all()
@@ -154,6 +156,7 @@ try{
    for(const table of ['dm_devices','dm_credential','dm_attempts']){
     if(copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))copy.exec('DELETE FROM '+table)
    }
+   if(mode==='restore'&&Number(copy.prepare('PRAGMA user_version').get()?.user_version)>=10)restoreMapVisiblePixels(copy)
    copy.exec("DELETE FROM sessions; DELETE FROM members WHERE name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT; VACUUM;")
    await verify(copy)
   }finally{copy.close()}

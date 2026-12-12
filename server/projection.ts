@@ -127,16 +127,27 @@ export function projection(app:FastifyInstance,db:DatabaseSync,validSession:(coo
     break
    }
    case 'black':db.prepare('UPDATE scenes SET black=1,projection_revision=? WHERE campaign=?').run(nextRevision,id);break
-   case 'grid':
-    if(mode!=='map')return res.code(400).send()
-    if(!Number.isInteger(body.grid)||body.grid<8||body.grid>240)return res.code(400).send()
-    if(body.expectedGrid!==undefined){
-     if(!Number.isInteger(body.expectedGrid)||body.expectedGrid<8||body.expectedGrid>240)return res.code(400).send()
-     if(!db.prepare("UPDATE scenes SET grid=? WHERE campaign=? AND mode='map' AND grid=?").run(body.grid,id,body.expectedGrid).changes)return res.code(409).send()
-    }else if(!db.prepare("UPDATE scenes SET grid=? WHERE campaign=? AND mode='map'").run(body.grid,id).changes)return res.code(409).send()
-    if(!db.prepare("SELECT 1 FROM scenes WHERE campaign=? AND black=0 AND published_mode='map'").get(id))return res.code(204).send()
-    db.prepare('UPDATE catalogue_map_projection SET grid_override=? WHERE campaign=? AND live_source IS NOT NULL').run(body.grid,id)
+   case 'grid':{
+    if(mode!=='map'||!Number.isInteger(body.grid)||body.grid<8||body.grid>240)return res.code(400).send()
+    if(body.expectedGrid!==undefined&&(!Number.isInteger(body.expectedGrid)||body.expectedGrid<8||body.expectedGrid>240))return res.code(400).send()
+    db.exec('BEGIN IMMEDIATE')
+    try{
+     const current=db.prepare("SELECT grid,black,published_mode,projection_revision FROM scenes WHERE campaign=? AND mode='map'").get(id)
+     const sources=catalogueMapSources(db,id)
+     const hasCatalogue=sources.draft!==null||sources.live!==null
+     const visible=current?.black===0&&current.published_mode==='map'
+     if(!current||(body.expectedGrid!==undefined&&current.grid!==body.expectedGrid)||
+       (hasCatalogue&&(!visible||!sources.live||sources.draft!==sources.live||body.source!==sources.live||
+         body.expectedRevision!==current.projection_revision))){
+      db.exec('ROLLBACK');return res.code(409).send()
+     }
+     db.prepare('UPDATE scenes SET grid=?,projection_revision=? WHERE campaign=?').run(body.grid,nextRevision,id)
+     if(hasCatalogue)db.prepare('UPDATE catalogue_map_projection SET grid_override=? WHERE campaign=?').run(body.grid,id)
+     db.exec('COMMIT')
+     if(!visible)return res.header('X-Projection-Revision',nextRevision).code(204).send()
+    }finally{if(db.isTransaction)db.exec('ROLLBACK')}
     break
+   }
    case 'invite':{
     const code=secret()
     db.prepare('UPDATE scenes SET invite=?,expires=? WHERE campaign=?').run(hash(code),Date.now()+600000,id)
@@ -145,7 +156,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync,validSession:(coo
    default:return res.code(400).send()
   }
   send(id)
-  if(body.action==='publish'||body.action==='black'||body.action==='handout')res.header('X-Projection-Revision',nextRevision)
+  if(body.action==='publish'||body.action==='black'||body.action==='handout'||body.action==='grid')res.header('X-Projection-Revision',nextRevision)
   return res.code(204).send()
  })
  app.post<{Body:{code:string}}>('/api/display/join',(req,res)=>{

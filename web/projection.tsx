@@ -117,6 +117,8 @@ export function Projection({id}:{id:string}){
  const settings=useRef<HTMLDetailsElement>(null)
  const url='/api/dm/campaigns/'+id+'/projection'
  const title=edits[mode]
+ const catalogueGridLocked=(mapSources.draft!==null||mapSources.live!==null)&&
+  (!mapSources.live||mapSources.draft!==mapSources.live||black!==false||publishedMode!=='map')
  const matchesLive=publishedMode===mode && published===title.trim() && (mode==='atmosphere'?atmosphereAssets.draft===atmosphereAssets.live:(grid===appliedGrid&&layers.asset===layers.liveAsset&&mapSources.draft===mapSources.live))
 
  useEffect(()=>{
@@ -155,12 +157,13 @@ export function Projection({id}:{id:string}){
   sending.current=true;setBusy(true)
   try{
    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{expectedRevision:projectionRevision,asset:mode==='map'?layers.asset:atmosphereAssets.draft,...(mode==='map'&&mapSources.draft?{source:mapSources.draft}:{})}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
+    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{expectedRevision:projectionRevision,asset:mode==='map'?layers.asset:atmosphereAssets.draft,...(mode==='map'&&mapSources.draft?{source:mapSources.draft}:{})}:{}),...(operation==='grid'?{expectedGrid:appliedGrid,expectedRevision:projectionRevision,...(mapSources.live?{source:mapSources.live}:{})}:{})
    })})
    if(r.status===409&&operation==='grid'){
     const latest=await fetch(url)
     if(!latest.ok)throw Error()
     const current:ProjectionRecord=await latest.json()
+    setProjectionRevision(current.projectionRevision);setMapSources(current.mapSources);setGridProfile(current.gridProfile)
     setGrid(current.grid);setAppliedGrid(current.grid);setMeasured('')
     setStatus('Raster wurde inzwischen geändert. Bitte auf der Projektion erneut messen.');return
    }
@@ -189,10 +192,12 @@ export function Projection({id}:{id:string}){
  <label>Szenentyp<select value={mode} disabled={busy||black===null} onChange={e=>action('mode',e.target.value as Mode)}><option value="map">Taktische Karte</option><option value="atmosphere">Atmosphäre</option></select></label>
  <label>Szenentitel<input maxLength={100} disabled={busy} value={title} onChange={e=>setEdits({...edits,[mode]:e.target.value})}/></label><button disabled={busy||!title.trim()} onClick={()=>action('draft')}>Entwurf speichern</button>
  {mode==='atmosphere'&&atmosphereAssets.draft&&<button type="button" disabled={busy} onClick={()=>action('detach-atmosphere')}>Katalogbild lösen</button>}
- {mode==='map'&&<><label>Rasterweite in Pixeln<input type="number" min="8" max="240" disabled={busy} value={grid} onChange={e=>setGrid(Number(e.target.value))}/></label><button disabled={busy} onClick={()=>action('grid')}>Raster übernehmen</button></>}</div>
+ {mode==='map'&&<><label>Rasterweite in Pixeln<input type="number" min="8" max="240" disabled={busy||catalogueGridLocked} value={grid} onChange={e=>setGrid(Number(e.target.value))}/></label>
+ <button disabled={busy||catalogueGridLocked} onClick={()=>action('grid')}>Raster übernehmen</button>
+ {catalogueGridLocked&&<p>Das Raster einer Katalogkarte lässt sich nach Freigabe dieser Karte am Beamer einmessen.</p>}</>}</div>
  {mode==='map'&&<MapEditor campaign={id} layers={layers} visible={publishedMode==='map'&&black===false&&mapSources.draft===mapSources.live} onChange={setLayers}
    onManualUpload={()=>{setMapSources(previous=>({...previous,draft:null}));setGridProfile(null)}}/>}
- {mode==='map'&&publishedMode==='map'&&black===false&&<details><summary>Raster am Tisch einmessen</summary>
+ {mode==='map'&&publishedMode==='map'&&black===false&&!catalogueGridLocked&&<details><summary>Raster am Tisch einmessen</summary>
  <p>Auf der projizierten Karte fünf Rasterfelder von Linie zu Linie messen. Aktuelle Rasterweite: {appliedGrid} Pixel.</p>
  <label>Gemessene Breite von fünf Feldern (mm)<input type="number" min="0.1" step="any" value={measured} onChange={e=>setMeasured(e.target.value)}/></label>
  <label>Gewünschte Feldbreite (mm)<input type="number" min="0.1" step="any" value={target} onChange={e=>setTarget(e.target.value)}/></label>

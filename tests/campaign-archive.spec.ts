@@ -1506,6 +1506,7 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     const visiblePixel=Array.from((await sharp(image).removeAlpha().raw().toBuffer()).subarray(0,3))
     await expect.poll(pixel).toEqual(visiblePixel)
     const previousUrl=(await activeMap.getAttribute('src'))!
+    const visibleFrame=await (await source(previousUrl)).body()
     const second={...rows[0],id:'Test-Karte-Kopie',order:3}
     const extra=pack([second])
     const extraPlan=await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:extra})).json()
@@ -1519,6 +1520,10 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     await expect(page.getByText('Taktische Karte als privater Entwurf vorbereitet.',{exact:false})).toBeVisible()
     await expect(activeMap).toHaveAttribute('src',previousUrl)
     const prepared=await (await page.request.get(projection)).json()
+    const blocked=await page.request.post(projection,{headers,data:{action:'grid',mode:'map',grid:50,
+      expectedGrid:prepared.grid,expectedRevision:prepared.projectionRevision,source:rows[0].id}})
+    expect(blocked.status()).toBe(409)
+    await expect(grid).toHaveCSS('background-size',/^8.25% /)
     const stale=await page.request.post(projection,{headers,data:{action:'publish',mode:'map',title:second.title,source:rows[0].id,
       asset:prepared.layers.asset,expectedRevision:prepared.projectionRevision}})
     expect(stale.status()).toBe(409)
@@ -1526,6 +1531,26 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     await expect(activeMap).not.toHaveAttribute('src',previousUrl)
     await expect.poll(pixel).toEqual([24,27,28])
     expect((await source(previousUrl)).status()).toBe(404)
+    const sealed=await (await page.request.get(projection)).json()
+    expect((await page.request.post(projection,{headers,data:{action:'grid',mode:'map',grid:50,
+      expectedGrid:sealed.grid,expectedRevision:sealed.projectionRevision,source:second.id}})).status()).toBe(204)
+    await expect(grid).toHaveCSS('background-size',/^6.25% /)
+    const mapBackup=join(scratch,'karte.sqlite'),mapRestore=join(scratch,'karte-neu')
+    execFileSync(process.execPath,['server/backup.ts','backup',process.env.PW_DATA!,mapBackup],{stdio:'pipe'})
+    const mapFixture=new DatabaseSync(mapBackup)
+    try{
+      mapFixture.prepare('UPDATE map_layers SET rendered=? WHERE campaign=?').run(visibleFrame,id)
+    }finally{mapFixture.close()}
+    execFileSync(process.execPath,['server/backup.ts','restore',mapBackup,mapRestore],{stdio:'pipe'})
+    const restoredMap=new DatabaseSync(join(mapRestore,'spieltisch.sqlite'),{readOnly:true})
+    try{
+      const cached=restoredMap.prepare('SELECT mask,rendered FROM map_layers WHERE campaign=?').get(id)
+      expect(cached?.mask).toBe(0)
+      const png=await sharp(Buffer.from(cached?.rendered as Uint8Array)).raw().toBuffer()
+      expect(Array.from(png.subarray(0,3))).toEqual([24,27,28])
+      expect(png.includes(Buffer.from(visiblePixel))).toBe(false)
+    }finally{restoredMap.close()}
+
 
   }finally{await Promise.all([display.close(),player.close()])}
 })

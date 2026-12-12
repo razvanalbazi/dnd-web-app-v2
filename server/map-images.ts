@@ -55,6 +55,29 @@ export function publishMap(db:DatabaseSync,campaign:string,expected:unknown,rese
  prune(db,campaign)
  return true
 }
+export function verifyMapImagesBackup(db:DatabaseSync){
+  for(const image of db.prepare('SELECT width,height,length(rgb) AS bytes,typeof(rgb) AS storage FROM map_images').iterate()){
+    const width=Number(image.width),height=Number(image.height)
+    if(!Number.isInteger(width)||!Number.isInteger(height)||width<4||height<4||width>2048||height>2048||
+      width*height>3_145_728||image.storage!=='blob'||image.bytes!==width*height*3)throw Error('Ungültiges Kartenbild in der Sicherung.')
+  }
+  const imageExists=db.prepare('SELECT 1 FROM map_images WHERE campaign=? AND id=?')
+  for(const layer of db.prepare('SELECT campaign,draft,live,mask FROM map_layers').iterate()){
+    if(!Number.isSafeInteger(layer.mask)||Number(layer.mask)<0||Number(layer.mask)>65535||
+      [layer.draft,layer.live].some(asset=>asset!==null&&!imageExists.get(layer.campaign,asset)))throw Error('Ungültige Kartenebene in der Sicherung.')
+  }
+}
+
+export function restoreMapVisiblePixels(db:DatabaseSync){
+  const layers=db.prepare('SELECT campaign,live,mask FROM map_layers').all()
+  const clear=db.prepare('UPDATE map_layers SET rendered=NULL,revision=NULL WHERE campaign=?')
+  // Only generate newly authorized pixels from the verified source and exposure mask.
+  for(const layer of layers){
+    if(layer.live===null)clear.run(layer.campaign)
+    else setMask(db,String(layer.campaign),String(layer.live),Number(layer.mask))
+  }
+}
+
 export function mapRoutes(app:FastifyInstance,db:DatabaseSync,notify:(campaign:string)=>void){
  const base='/api/dm/campaigns/:campaign/map'
  type Params={campaign:string}
