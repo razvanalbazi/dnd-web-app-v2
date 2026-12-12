@@ -52,10 +52,18 @@ def check_global_keys(db, table, selector, campaign):
             raise ValueError("Ein globaler Katalogschlüssel ist bereits vergeben.")
 
 
+def reference_party_size(value, allows_base=False):
+    if allows_base and value is None:
+        return None
+    if type(value) is not int or not 1 <= value <= 12:
+        raise ValueError("Ungültige Gruppengröße in einer Quellreferenz.")
+    return value
+
+
 def verify_encounter_links(db, schema, campaign):
     try:
         roster = {
-            source_id: {variant["partySize"] for variant in json.loads(content)["variants"]}
+            source_id: {reference_party_size(variant["partySize"], True) for variant in json.loads(content)["variants"]}
             for source_id, content in db.execute(
                 f"SELECT source_id,content FROM {schema}.enemy_import_sources WHERE campaign=?", (campaign,)
             )
@@ -64,7 +72,7 @@ def verify_encounter_links(db, schema, campaign):
             f"SELECT content FROM {schema}.encounter_import_sources WHERE campaign=?", (campaign,)
         ):
             for variant in json.loads(content)["variants"]:
-                size = variant["partySize"]
+                size = reference_party_size(variant["partySize"])
                 for opponent in variant["roster"]:
                     sizes = roster.get(opponent["enemyId"], set())
                     if size not in sizes and None not in sizes:

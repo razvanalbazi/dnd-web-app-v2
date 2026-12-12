@@ -100,6 +100,20 @@ class TransferTest(unittest.TestCase):
         with sqlite3.connect(self.target) as db:
             self.assertEqual(db.execute("SELECT id FROM campaigns").fetchall(), [("personal",)])
 
+    def test_preview_rejects_non_integer_party_size_on_both_sides(self):
+        for table in ("encounter_import_sources", "enemy_import_sources"):
+            for wrong_size in (True, 5.0, "5", 0):
+                with self.subTest(table=table, size=wrong_size):
+                    with sqlite3.connect(self.source) as db:
+                        before = db.execute(f"SELECT content FROM {table}").fetchone()[0]
+                        value = json.loads(before)
+                        value["variants"][0]["partySize"] = wrong_size
+                        db.execute(f"UPDATE {table} SET content=?", (json.dumps(value),))
+                    with self.assertRaisesRegex(ValueError, "Ungültige Gruppengröße"):
+                        CATALOGUE.transfer(self.source, self.target, None)
+                    with sqlite3.connect(self.source) as db:
+                        db.execute(f"UPDATE {table} SET content=?", (before,))
+
 
 if __name__ == "__main__":
     unittest.main()
