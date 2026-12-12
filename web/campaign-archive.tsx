@@ -1,10 +1,12 @@
 import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react'
-import {MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.js'
+import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.js'
 
 const recoveryKey='spieltisch:zip-confirmation'
-function storedConfirmation(){
-  const saved=sessionStorage.getItem(recoveryKey)
-  return saved&&/^[a-f0-9]{64}$/.test(saved)?saved:null
+type Confirmation={archive:string,order:string}
+function storedConfirmation():Confirmation|null{
+  const saved=sessionStorage.getItem(recoveryKey)??''
+  const match=/^([a-f0-9]{64})\/([a-f0-9]{64})$/.exec(saved)
+  return match?{archive:match[1],order:match[2]}:null
 }
 export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise<void>}){
   const [file,setFile]=useState<File|null>(null)
@@ -23,6 +25,7 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
     const controller=new AbortController()
     const saved=storedConfirmation()
     if(saved)void recover(saved,controller.signal)
+    else sessionStorage.removeItem(recoveryKey)
     return ()=>{controller.abort();inFlight.current?.abort()}
   },[])
 
@@ -54,7 +57,7 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
       if(response.ok){
         const data=await response.json() as CampaignArchivePreview
         if(controller.signal.aborted)return
-        if(pending&&pending!==data.sha256){
+        if(pending&&pending.archive!==data.sha256){
           setError('Bitte das ZIP der ausstehenden Übernahme erneut auswählen.')
           return
         }
@@ -95,17 +98,17 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
     setError('DM-Sitzung abgelaufen. Nach erneuter Anmeldung kann die Übernahme geprüft werden.')
   }
 
-  async function recover(hash:string,signal?:AbortSignal){
+  async function recover(attempt:Confirmation,signal?:AbortSignal){
     setBusy(true)
     setError('')
     try{
-      const response=await fetch('/api/dm/campaign-archives/receipt/'+hash,{signal})
+      const response=await fetch('/api/dm/campaign-archives/receipt/'+attempt.archive+'/'+attempt.order,{signal})
       if(signal?.aborted)return
       if(response.status===401){expiredSession();return}
       if(response.status===404){
         setCanReselect(true)
         setPreview(null)
-        setError('Noch keine Quittung gefunden. Für einen erneuten Versuch dasselbe ZIP vorprüfen.')
+        setError('Noch keine Quittung gefunden. Für einen erneuten Versuch dasselbe ZIP und denselben Kampagnennamen verwenden.')
         return
       }
       if(!response.ok)throw Error()
@@ -120,14 +123,22 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
     event.preventDefault()
     if(!file||!preview?.ticket||confirmation.current||created||needsLogin)return
     const campaignName=name.trim()
-    if(!campaignName||(pending&&pending!==preview.sha256))return
+    if(!campaignName||(pending&&pending.archive!==preview.sha256))return
     confirmation.current=true
     setBusy(true)
     setError('')
     try{
-      // Keep only the archive fingerprint across a reload. The server holds the receipt.
-      sessionStorage.setItem(recoveryKey,preview.sha256)
-      setPending(preview.sha256)
+      const archive=preview.sha256
+      const bytes=new TextEncoder().encode(archiveOrderInput(archive,campaignName))
+      const fingerprint=await crypto.subtle.digest('SHA-256',bytes)
+      const order=Array.from(new Uint8Array(fingerprint),byte=>byte.toString(16).padStart(2,'0')).join('')
+      if(pending&&pending.order!==order){
+        setError('Bitte den ursprünglichen Kampagnennamen eingeben oder die Wiederaufnahme verwerfen.')
+        return
+      }
+      // Only fingerprints survive a reload. The confirmed name stays on the server.
+      sessionStorage.setItem(recoveryKey,archive+'/'+order)
+      setPending({archive,order})
       const response=await fetch('/api/dm/campaign-archives/import',{
         method:'POST',body:file,headers:{
           'Content-Type':'application/zip',
@@ -139,7 +150,7 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
       if(!response.ok){
         if(response.status>=500)throw Error()
         const problem=await response.json().catch(()=>null)
-        setCanReselect(true)
+        clearConfirmation()
         setPreview(null)
         setError(typeof problem?.error==='string'?problem.error:'ZIP-Übernahme abgelehnt.')
         return

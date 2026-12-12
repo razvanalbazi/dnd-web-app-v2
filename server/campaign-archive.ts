@@ -4,7 +4,7 @@ import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
-import {MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
+import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
 const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES]])
 const archiveType='application/zip'
@@ -145,10 +145,13 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
         throw error
       }
     })
-    scoped.get<{Params:{digest:string}}>('/api/dm/campaign-archives/receipt/:digest',(req,res)=>{
-      if(!sha256.test(req.params.digest))return res.code(400).send()
-      const receipt=archiveReceipt(db,req.params.digest)
-      return receipt?{id:receipt.campaign}:res.code(404).send()
+    scoped.get<{Params:{digest:string,order:string}}>('/api/dm/campaign-archives/receipt/:digest/:order',(req,res)=>{
+      const {digest:archive,order}=req.params
+      if(!sha256.test(archive)||!sha256.test(order))return res.code(400).send()
+      const receipt=archiveReceipt(db,archive)
+      if(typeof receipt?.name!=='string')return res.code(404).send()
+      const committed=createHash('sha256').update(archiveOrderInput(archive,receipt.name)).digest('hex')
+      return order===committed?{id:receipt.campaign}:res.code(404).send()
     })
     scoped.post<{Body:Buffer}>('/api/dm/campaign-archives/import',{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
       if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){

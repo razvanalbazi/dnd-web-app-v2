@@ -5,6 +5,10 @@ import {join} from 'node:path'
 import {crc32,deflateRawSync} from 'node:zlib'
 import {MAX_CAMPAIGN_ARCHIVE_BYTES} from '../shared/campaign-archive.ts'
 
+function orderFingerprint(sha256:string,name:string){
+  return createHash('sha256').update(JSON.stringify([sha256,name.trim()])).digest('hex')
+}
+
 type Member={name:string,bytes:Buffer,deflate?:boolean,mode?:number,declared?:number}
 
 function zip(members:Member[]){
@@ -141,7 +145,7 @@ test('ZIP-Bestätigung nach Antwortverlust wiederfinden '+(expired?'und neu anme
   const headers={origin,'content-type':'application/zip','x-campaign-name':encodeURIComponent(title)}
   const preview=await page.request.post(base+'/preview',{headers,data:archive})
   const {sha256,ticket}=await preview.json()
-  const receipt=base+'/receipt/'+sha256
+  const receipt=base+'/receipt/'+sha256+'/'+orderFingerprint(sha256,title)
   expect((await page.request.get(receipt)).status()).toBe(404)
   expect((await page.request.post(endpoint,{headers,data:archive})).status()).toBe(409)
   expect((await page.request.post(endpoint,{headers:{...headers,'x-archive-ticket':ticket},data:changed})).status()).toBe(409)
@@ -164,10 +168,10 @@ test('ZIP-Bestätigung nach Antwortverlust wiederfinden '+(expired?'und neu anme
       await route.fulfill({status:401,body:''})
     }else await route.abort()
   })
-  await upload.getByLabel('Kampagnenname für ZIP').fill(title)
+  await upload.getByLabel('Kampagnenname für ZIP').fill(' '+title+' ')
   await upload.getByRole('button',{name:'ZIP-Übernahme bestätigen',exact:true}).click()
   await expect(upload.getByRole('alert')).toContainText(expired?'DM-Sitzung abgelaufen.':'Bestätigung fehlt.')
-  expect(await page.evaluate(()=>sessionStorage.getItem('spieltisch:zip-confirmation'))).toBe(sha256)
+  expect(await page.evaluate(()=>sessionStorage.getItem('spieltisch:zip-confirmation'))).toBe(sha256+'/'+orderFingerprint(sha256,title))
   await page.unroute(endpoint)
   if(expired){
     expect((await page.request.get(receipt)).status()).toBe(401)
@@ -226,3 +230,58 @@ test('ZIP-Bestätigung nach Antwortverlust wiederfinden '+(expired?'und neu anme
   }finally{await Promise.all([player.close(),display.close()])}
 })
 }
+
+test('Abgewiesener ZIP-Auftrag für Kampagne B öffnet nach Reload nicht Kampagne A',async({page})=>{
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden'}).click()
+  const origin=new URL(page.url()).origin
+  const base=origin+'/api/dm/campaign-archives'
+  const endpoint=base+'/import'
+  const archive=zip(members({...blueprint,recipes:[{...blueprint.recipes[0],fee:43}]}))
+  const sha256=createHash('sha256').update(archive).digest('hex')
+  const titleA='Synthetische Kampagne A',titleB='Synthetische Kampagne B'
+  const upload=page.getByRole('region',{name:'ZIP-Vorprüfung'})
+  const prepare=async(name:string)=>{
+    await upload.getByLabel('Kampagnenpaket ZIP').setInputFiles({name:'synthetisch.zip',mimeType:'application/zip',buffer:archive})
+    await upload.getByRole('button',{name:'ZIP prüfen',exact:true}).click()
+    await upload.getByLabel('Kampagnenname für ZIP').fill(name)
+  }
+  const confirm=()=>upload.getByRole('button',{name:'ZIP-Übernahme bestätigen',exact:true}).click()
+  const receiptB=base+'/receipt/'+sha256+'/'+orderFingerprint(sha256,titleB)
+  await prepare(titleA)
+  await confirm()
+  await expect(upload.getByText('Kampagne gespeichert.',{exact:true})).toBeVisible()
+  await upload.getByRole('button',{name:'Weiteres ZIP prüfen'}).click()
+
+  // If even the rejection is lost, only a receipt for B could complete the attempt.
+  await page.route(endpoint,async route=>{
+    expect((await route.fetch()).status()).toBe(409)
+    await route.abort()
+  })
+  await prepare(titleB)
+  await confirm()
+  await expect(upload.getByRole('alert')).toContainText('Bestätigung fehlt.')
+  expect(await page.evaluate(()=>sessionStorage.getItem('spieltisch:zip-confirmation'))).toBe(sha256+'/'+orderFingerprint(sha256,titleB))
+  await page.unroute(endpoint)
+  const recovery=page.waitForResponse(response=>response.url()===receiptB)
+  await page.reload()
+  expect((await recovery).status()).toBe(404)
+  await expect(upload.getByRole('alert')).toContainText('Noch keine Quittung')
+  await expect(upload.getByText('Kampagne gespeichert.',{exact:true})).toHaveCount(0)
+  await expect(page.getByLabel('Gegenstand vergeben')).toHaveCount(0)
+
+  // A delivered rejection clears the pending attempt altogether.
+  await prepare(titleB)
+  const refused=page.waitForResponse(response=>response.url()===endpoint)
+  await confirm()
+  expect((await refused).status()).toBe(409)
+  await expect(upload.getByRole('alert')).toContainText('bereits für eine ZIP-Übernahme verwendet')
+  expect(await page.evaluate(()=>sessionStorage.getItem('spieltisch:zip-confirmation'))).toBeNull()
+  await page.reload()
+  await expect(upload.getByRole('heading',{name:'ZIP-Paket vorprüfen'})).toBeVisible()
+  await expect(upload.getByText('Kampagne gespeichert.',{exact:true})).toHaveCount(0)
+  await expect(page.getByLabel('Gegenstand vergeben')).toHaveCount(0)
+  const rows=await(await page.request.get(origin+'/api/dm/campaigns')).json()
+  expect(rows.filter((row:{name:string})=>[titleA,titleB].includes(row.name))).toEqual([{id:expect.any(String),name:titleA}])
+})
