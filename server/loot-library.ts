@@ -98,7 +98,8 @@ function allocationsOf(body:Award){
     pairs.add(key)
     rows.push({characterId:row.characterId,itemId:row.itemId,quantity:row.quantity})
   }
-  return rows.sort((a,b)=>a.characterId.localeCompare(b.characterId)||a.itemId.localeCompare(b.itemId))
+  const key=(row:Allocation)=>row.characterId+':'+row.itemId
+  return rows.sort((a,b)=>key(a)<key(b)?-1:key(a)>key(b)?1:0)
 }
 
 export function lootLibrary(app:FastifyInstance,db:DatabaseSync){
@@ -115,7 +116,7 @@ export function lootLibrary(app:FastifyInstance,db:DatabaseSync){
     return {scenes:rows.map(row=>({...JSON.parse(String(row.content)) as SceneLoot,title:String(row.title)})),
       claimed:awards.map(row=>String(row.find_id)),awards:awards.map(row=>({find:String(row.find_id),allocations:JSON.parse(String(row.payload)) as Allocation[]})),cards}
   })
-  app.post<{Params:Campaign&{find:string},Body:Award}>(url+'/:find/award',(req,res)=>{
+  app.post<{Params:Campaign&{find:string},Body:Award}>(url+'/:find/award',{bodyLimit:8192},(req,res)=>{
     const {campaign,find}=req.params,rows=allocationsOf(req.body)
     if(!rows)return res.code(400).send()
     const payload=JSON.stringify(rows),request=req.body.requestId
@@ -123,8 +124,12 @@ export function lootLibrary(app:FastifyInstance,db:DatabaseSync){
     try{
       const prior=db.prepare('SELECT payload,find_id,request_id FROM scene_loot_awards WHERE campaign=? AND (find_id=? OR request_id=?)')
         .all(campaign,find,request)
-      if(prior.length)return prior.length===1&&prior[0].find_id===find&&prior[0].payload===payload
-        ?res.code(204).send():res.code(409).send()
+      if(prior.length){
+        const stored=prior.length===1&&prior[0].find_id===find
+          ?allocationsOf({requestId:String(prior[0].request_id),allocations:JSON.parse(String(prior[0].payload))})
+          :null
+        return stored&&JSON.stringify(stored)===payload?res.code(204).send():res.code(409).send()
+      }
       const linked=db.prepare(`SELECT l.content FROM scene_loot_finds f JOIN scene_loot_sources l
         ON l.campaign=f.campaign AND l.scene_id=f.scene_id WHERE f.campaign=? AND f.find_id=?`).get(campaign,find)
       const allowed=linked?(JSON.parse(String(linked.content)) as SceneLoot).finds.find(entry=>entry.id===find):null

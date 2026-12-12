@@ -22,7 +22,7 @@ function AwardForm({find,endpoint,heroes,cards,refresh}:{find:LootFind,endpoint:
     try{
       const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order)})
       if(response.status===409){setPending(null);refresh();setStatus('Dieser Fund wurde inzwischen verteilt.');return}
-      if([400,404,422].includes(response.status)){setPending(null);setStatus('Verteilung abgelehnt. Gegenstände und Empfänger prüfen.');return}
+      if([400,404,413,422].includes(response.status)){setPending(null);setStatus('Verteilung abgelehnt. Gegenstände und Empfänger prüfen.');return}
       if(!response.ok)throw Error()
       setPending(null);refresh()
     }catch{setStatus('Antwort fehlt. Dieselbe Verteilung erneut bestätigen.')}

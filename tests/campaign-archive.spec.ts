@@ -1769,6 +1769,11 @@ test('Kapitelstapel bleibt privat, speichert Fortschritt und legt optionale Ques
     await expect(page.getByText('Manuelle Auswahl der Menge.',{exact:true})).toBeVisible()
     expect((await player.request.get(base+'/loot-library')).status()).toBe(401)
     const award='/loot-library/'+foundId+'/award'
+    const largest={requestId:randomUUID(),allocations:Array.from({length:24},(_,index)=>({
+      characterId:'A'+String(index).padStart(95,'0'),itemId:'B'+String(index).padStart(95,'0'),quantity:9999
+    }))}
+    expect(Buffer.byteLength(JSON.stringify(largest))).toBeGreaterThan(4096)
+    expect((await api(award,largest)).status()).toBe(422)
     expect((await api(award,{requestId:randomUUID(),allocations:[{characterId:session.characters[0].id,itemId:'Falscher-Gegenstand',quantity:1}]})).status()).toBe(422)
     const form=page.getByRole('form',{name:'Verteilung Testfundkiste'})
     await form.getByRole('combobox',{name:'Figur 1',exact:true}).selectOption(session.characters[0].id)
@@ -1784,7 +1789,7 @@ test('Kapitelstapel bleibt privat, speichert Fortschritt und legt optionale Ques
     await expect(page.getByText('Testfundkiste · Verteilt',{exact:true})).toBeVisible()
     await expect(page.getByText('2 × '+found.name+' · Testfigur',{exact:true})).toBeVisible()
     await expect(page.getByText('3 × '+found.name+' · Zweite Testfigur',{exact:true})).toBeVisible()
-    expect((await api(award,order)).status()).toBe(204)
+    expect((await api(award,{...order,allocations:[...order.allocations].reverse()})).status()).toBe(204)
     expect((await api(award,{...order,requestId:randomUUID(),allocations:[{characterId:second.id,itemId:found.id,quantity:4}]})).status()).toBe(409)
     const own=await (await player.request.get(origin+'/api/player')).json()
     expect(own.inventory).toEqual([expect.objectContaining({name:found.name,quantity:2})])
