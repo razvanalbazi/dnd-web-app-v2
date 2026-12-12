@@ -1,3 +1,7 @@
+import {existsSync} from 'node:fs'
+import {execFileSync,spawnSync} from 'node:child_process'
+import {DatabaseSync} from 'node:sqlite'
+import {caseDir} from './test-environment.ts'
 import sharp from 'sharp'
 import {artworkWebp} from '../server/webp.ts'
 import {pngChunk} from '../server/png.ts'
@@ -1444,6 +1448,26 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     const native=await page.request.get(asset)
     expect(await native.body()).toEqual(image)
     expect(native.headers()['cache-control']).toBe('private, no-store')
+    const conflict=pack([{...rows[0],id:'Konflikt-Groesse',width:799}])
+    expect(await (await page.request.post(endpoint+'/preview',{headers:zipHeaders,data:conflict})).json())
+      .toMatchObject({added:0,conflicts:['Konflikt-Groesse']})
+    const scratch=caseDir(),snapshot=join(scratch,'szenen.sqlite'),restored=join(scratch,'wiederhergestellt')
+    execFileSync(process.execPath,['server/backup.ts','backup',process.env.PW_DATA!,snapshot],{stdio:'pipe'})
+    execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored],{stdio:'pipe'})
+    expect(existsSync(join(restored,'spieltisch.sqlite'))).toBe(true)
+    const malformed=Buffer.from('Synthetische Nicht-Bilddatei')
+    const fakeHash=hash(malformed)
+    const fixture=new DatabaseSync(snapshot)
+    try{
+      fixture.prepare("UPDATE scene_import_sources SET content=json_set(content,'$.image',?) WHERE campaign=? AND source_id=?").run(fakeHash,id,rows[0].id)
+      fixture.prepare('UPDATE scene_media SET source_hash=?,body=? WHERE campaign=? AND source_hash=?').run(fakeHash,malformed,id,hash(image))
+    }finally{fixture.close()}
+    const refused=join(scratch,'abgewiesen')
+    const attempt=spawnSync(process.execPath,['server/backup.ts','restore',snapshot,refused],{encoding:'utf8'})
+    expect(attempt.status).not.toBe(0)
+    expect(attempt.stderr).toContain('Ungültiges Szenen-WebP')
+    expect(existsSync(join(refused,'spieltisch.sqlite'))).toBe(false)
+
     expect((await page.request.get(origin+'/api/dm/campaigns/'+other.id+'/scene-media/'+hash(image))).status()).toBe(404)
     expect((await display.request.get(asset)).status()).toBe(401)
     expect(await (await page.request.get(projection)).json()).toEqual(before)

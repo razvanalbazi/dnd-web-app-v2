@@ -20,7 +20,7 @@ const input=resolve(mode==='backup'?join(source,'spieltisch.sqlite'):source)
 const output=resolve(mode==='backup'?destination:join(destination,'spieltisch.sqlite'))
 if(existsSync(mode==='backup'?output:destination))throw Error('Ziel existiert bereits.')
 const original=new DatabaseSync(input,{readOnly:true})
-function verify(db:DatabaseSync){
+async function verify(db:DatabaseSync,verifyCodec=false){
  const version=Number(db.prepare('PRAGMA user_version').get()?.user_version)
  if(db.prepare('PRAGMA integrity_check').get()?.integrity_check!=='ok'||![4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,DM_AUTH_SCHEMA_VERSION,ITEM_ARTWORK_SCHEMA_VERSION,ITEM_WEBP_SCHEMA_VERSION,PLAYER_ARTWORK_SCHEMA_VERSION,PORTRAIT_LIBRARY_SCHEMA_VERSION,NPC_LIBRARY_SCHEMA_VERSION,ENEMY_LIBRARY_SCHEMA_VERSION,ENEMY_PORTRAIT_SCHEMA_VERSION,ENCOUNTER_LIBRARY_SCHEMA_VERSION,MERCHANT_LIBRARY_SCHEMA_VERSION,SCENE_LIBRARY_SCHEMA_VERSION,SCENE_MEDIA_SCHEMA_VERSION].includes(version))throw Error('Ungültige oder inkompatible Spieltisch-Datenbank.')
  if(version>=5)db.prepare('SELECT archetype,level FROM characters LIMIT 0').all()
@@ -102,7 +102,7 @@ function verify(db:DatabaseSync){
    catch{throw Error('Ungültige Szenenvorlage in der Sicherung.')}
   }
  }
- if(version>=SCENE_MEDIA_SCHEMA_VERSION)verifySceneMediaBackup(db)
+ if(version>=SCENE_MEDIA_SCHEMA_VERSION)await verifySceneMediaBackup(db,verifyCodec)
  if(version>=29){
   db.prepare('SELECT campaign,source_id,content FROM blueprint_class_sources LIMIT 0').all()
   db.prepare('SELECT campaign,source_id,class_source,profile,content FROM blueprint_specialization_sources LIMIT 0').all()
@@ -121,7 +121,7 @@ function verify(db:DatabaseSync){
  if(db.prepare('PRAGMA foreign_key_check').get())throw Error('Ungültige Datenverweise.')
 }
 try{
- verify(original)
+ await verify(original)
  if(mode==='restore')mkdirSync(destination,{mode:0o700})
  const temp=output+'.'+randomUUID()+'.tmp'
  closeSync(openSync(temp,'wx',0o600))
@@ -129,13 +129,13 @@ try{
   await backup(original,temp)
   const copy=new DatabaseSync(temp)
   try{
-   verify(copy)
+   await verify(copy,mode==='restore')
    copy.exec('PRAGMA secure_delete=ON; BEGIN IMMEDIATE;')
    for(const table of ['dm_devices','dm_credential','dm_attempts']){
     if(copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))copy.exec('DELETE FROM '+table)
    }
    copy.exec("DELETE FROM sessions; DELETE FROM members WHERE name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT; VACUUM;")
-   verify(copy)
+   await verify(copy)
   }finally{copy.close()}
   chmodSync(temp,0o600);linkSync(temp,output)
  }finally{unlinkSync(temp)}

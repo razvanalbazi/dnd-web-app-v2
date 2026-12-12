@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {artworkWebp} from './webp.ts'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import type {SceneTemplate} from '../shared/scene-template.ts'
@@ -43,7 +44,8 @@ function validReference(refs:ReturnType<typeof sceneMediaReferences>,hash:string
   return refs.referenced.has(hash)&&(!size||(size.size===1&&size.has(width+'x'+height)))
 }
 
-export function verifySceneMediaBackup(db:DatabaseSync){
+export async function verifySceneMediaBackup(db:DatabaseSync,verifyCodec:boolean){
+  const deadline=Date.now()+90_000
   const capacities=db.prepare('SELECT campaign,count(*) AS files,sum(length(body)) AS bytes FROM scene_media GROUP BY campaign').all()
   const records=db.prepare('SELECT source_hash,width,height,body FROM scene_media WHERE campaign=?')
   for(const capacity of capacities){
@@ -54,6 +56,12 @@ export function verifySceneMediaBackup(db:DatabaseSync){
       if(!(bytes instanceof Uint8Array)||Number(row.width)*Number(row.height)>MAX_SCENE_IMAGE_PIXELS||
         !validReference(refs,String(row.source_hash),Number(row.width),Number(row.height))||
         createHash('sha256').update(bytes).digest('hex')!==row.source_hash)throw Error('Ungültiger Szenenbildverweis in der Sicherung.')
+      if(verifyCodec){
+        try{
+          const decoded=await artworkWebp(Buffer.from(bytes),MAX_SCENE_IMAGE_PIXELS,deadline-Date.now(),MAX_SCENE_IMAGE_PIXELS)
+          if(decoded.width!==row.width||decoded.height!==row.height)throw Error()
+        }catch{throw Error('Ungültiges Szenen-WebP, abweichende Abmessungen oder überschrittenes Prüfbudget in der Sicherung.')}
+      }
     }
   }
 }

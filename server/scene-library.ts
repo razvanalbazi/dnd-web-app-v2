@@ -27,9 +27,23 @@ export function sceneImportBatch(db:DatabaseSync,campaign:string,scenes:SceneTem
   try{
     if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return null
     const saved=db.prepare('SELECT content FROM scene_import_sources WHERE campaign=? AND source_id=?')
+    const existingDimensions=db.prepare("SELECT width,height FROM scene_media WHERE campaign=? AND source_hash=?")
+    const conflictingScene=db.prepare(`SELECT 1 FROM scene_import_sources WHERE campaign=? AND json_extract(content,'$.image')=?
+      AND (json_extract(content,'$.width')<>? OR json_extract(content,'$.height')<>?) LIMIT 1`)
+    const dimensions=new Map<string,Set<string>>()
+    for(const scene of scenes){
+      const size=dimensions.get(scene.image)??new Set<string>()
+      size.add(scene.width+'x'+scene.height)
+      dimensions.set(scene.image,size)
+    }
     const pending:SceneTemplate[]=[],conflicts:string[]=[]
     let unchanged=0
     for(const scene of scenes){
+      const media=existingDimensions.get(campaign,scene.image)
+      if(dimensions.get(scene.image)!.size!==1||(media&&(media.width!==scene.width||media.height!==scene.height))||
+        conflictingScene.get(campaign,scene.image,scene.width,scene.height)){
+        conflicts.push(scene.id);continue
+      }
       const prior=saved.get(campaign,scene.id)
       if(!prior)pending.push(scene)
       else if(JSON.stringify(readSceneTemplates([JSON.parse(String(prior.content))])[0])===JSON.stringify(scene))unchanged++
