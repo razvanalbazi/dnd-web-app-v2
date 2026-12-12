@@ -39,6 +39,7 @@ class TransferTest(unittest.TestCase):
                     db.execute(f"CREATE TABLE {table}(campaign TEXT REFERENCES campaigns(id),content BLOB{uniqueness})")
                     content = json.dumps({"variants": [{"partySize": 5, "roster": [{"enemyId": "enemy"}]}]})                         if table == "encounter_import_sources" else b"synthetic " + campaign.encode()
                     db.execute(f"INSERT INTO {table} VALUES(?,?)", (campaign, content))
+            db.execute("CREATE TABLE scene_loot_sources(campaign TEXT REFERENCES campaigns(id))")
             db.execute("CREATE TABLE story_import_sources(campaign TEXT REFERENCES campaigns(id))")
             db.execute("CREATE TABLE scene_import_sources(campaign TEXT REFERENCES campaigns(id),content TEXT)")
             db.execute("CREATE TABLE merchant_import_sources(campaign TEXT REFERENCES campaigns(id))")

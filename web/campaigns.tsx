@@ -1,3 +1,4 @@
+import {LootLibrary} from './loot-library.js'
 import {StoryLibrary} from './story-library.js'
 import {SceneLibrary} from './scene-library.js'
 import {PortraitStudio} from './portraits.js'
@@ -92,6 +93,7 @@ export function Campaigns(){
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
   {id:'dm-scenes',label:'Szenen',symbol:'▧'},
   {id:'dm-story',label:'Handlung',symbol:'▥'},
+  {id:'dm-loot',label:'Funde',symbol:'▵'},
   {id:'dm-chronicle',label:'Chronik',symbol:'▤'},
   {id:'dm-compendium',label:'Kompendium',symbol:'◇'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
@@ -142,6 +144,7 @@ export function Campaigns(){
     <HandoutEditor id={active.id}/>
     <section id="dm-scenes" className="dm-admin-section"><h3>Szenen</h3><SceneLibrary campaign={active.id}/></section>
     <Inventory id={active.id} characters={active.characters}/>
+    <LootLibrary campaign={active.id} heroes={active.characters}/>
     <MerchantShop id={active.id}/>
     <CampaignBook id={active.id}/>
     <section id="dm-access" className="dm-admin-section"><h3>Spielerzugänge</h3>

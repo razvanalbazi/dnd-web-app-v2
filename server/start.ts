@@ -1,4 +1,5 @@
-import {STORY_LIBRARY_SCHEMA_VERSION,migrateStoryLibrary,storyLibrary} from './story-library.ts'
+import {SCENE_LOOT_SCHEMA_VERSION,migrateSceneLoot,lootLibrary} from './loot-library.ts'
+import {migrateStoryLibrary,storyLibrary} from './story-library.ts'
 import {migrateCatalogueMaps} from './catalogue-map.ts'
 import {migrateAtmosphereProjection} from './atmosphere-projection.ts'
 import {migrateSceneMedia,sceneMediaRoutes} from './scene-media.ts'
@@ -57,7 +58,7 @@ if(existsSync(dbPath)){
   try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
   finally{existing.close()}
 }
-if(!Number.isInteger(version)||version<0||version>STORY_LIBRARY_SCHEMA_VERSION){
+if(!Number.isInteger(version)||version<0||version>SCENE_LOOT_SCHEMA_VERSION){
   throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
 }
 mkdirSync(dir,{recursive:true,mode:0o700})
@@ -131,6 +132,8 @@ migrateSceneMedia(db)
 migrateAtmosphereProjection(db)
 migrateCatalogueMaps(db)
 migrateStoryLibrary(db)
+migrateSceneLoot(db)
+lootLibrary(app,db)
 storyLibrary(app,db)
 sceneMediaRoutes(app,db)
 sceneLibrary(app,db)
