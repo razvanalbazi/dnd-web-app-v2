@@ -1,6 +1,5 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer} from './test-environment.ts'
 import { test, expect } from '@playwright/test'
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {  readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,9 +20,7 @@ test('Bestehende Figur migrieren und Profil bei altem Schreibformat erhalten', a
     PRAGMA user_version=4;`)
   db.close()
   const origin = 'http://127.0.0.1:43176'
-  const child = spawn(process.execPath,['server/start.ts'],{
-    env:testServerEnv(dir,43176),stdio:'ignore'
-  })
+  const child=await startTestServer(dir,43176)
   try {
     await expect.poll(async()=>{try{return (await request.get(origin)).status()}catch{return 0}}).toBe(200)
     const post=(url:string,data:object)=>request.post(origin+url,{headers:{origin},data})

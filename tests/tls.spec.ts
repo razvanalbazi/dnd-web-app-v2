@@ -1,6 +1,6 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer} from './test-environment.ts'
 import {test,expect} from '@playwright/test'
-import {spawn,execFileSync} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -8,7 +8,7 @@ test('TLS setzt für jede Rolle genau ein sicheres Sitzungscookie',async({playwr
  const dir=caseDir(),origin='https://127.0.0.1:43175'
  const key=join(dir,'test.key'),cert=join(dir,'test.crt')
  execFileSync('openssl',['req','-new','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost','-keyout',key,'-out',cert],{stdio:'ignore'})
- const child=spawn(process.execPath,['server/start.ts'],{env:testServerEnv(dir,43175,{key,cert}),stdio:'ignore'})
+ const child=await startTestServer(dir,43175,{key,cert})
  const request=await playwright.request.newContext({baseURL:origin,ignoreHTTPSErrors:true})
  const post=(url:string,data:object)=>request.post(url,{headers:{origin},data})
  async function cookie(url:string,body:object){const response=await post(url,body);expect(response.status()).toBe(204);const headers=response.headersArray().filter(h=>h.name.toLowerCase()==='set-cookie');expect(headers).toHaveLength(1);expect(headers[0].value).toMatch(/; Secure/);expect(headers[0].value).toMatch(/HttpOnly/)}

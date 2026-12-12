@@ -1,6 +1,5 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer} from './test-environment.ts'
 import { test, expect, type Page } from '@playwright/test'
-import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {  readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,10 +9,8 @@ test('Handout privat entwerfen, gezielt veröffentlichen, nach Neustart widerruf
   const port='43294'
   const origin='http://127.0.0.1:'+port
   const dir=caseDir()
-  const start=()=>spawn(process.execPath,['server/start.ts'],{
-    env:testServerEnv(dir,Number(port)),stdio:'ignore'
-  })
-  let processUnderTest=start()
+  const start=()=>startTestServer(dir,Number(port))
+  let processUnderTest=await start()
   const own=await browser.newPage({viewport:{width:390,height:844}})
   const other=await browser.newPage({viewport:{width:390,height:844}})
   async function ready(){
@@ -92,7 +89,7 @@ test('Handout privat entwerfen, gezielt veröffentlichen, nach Neustart widerruf
     await editor.getByRole('button',{name:'Handout-Entwurf speichern'}).click()
     await expect(editor.getByText('Entwurf gespeichert.')).toBeVisible()
     expect(JSON.stringify(await dto(own))).not.toContain(secret)
-    await stop();processUnderTest=start();await ready()
+    await stop();processUnderTest=await start();await ready()
     const persisted=await(await page.request.get(origin+endpoint)).json()
     expect(persisted).toMatchObject({title,text:secret,published:{title,text}})
     expect((await dto(own)).handout).toEqual({title,text})

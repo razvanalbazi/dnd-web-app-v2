@@ -1,6 +1,6 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer,testServerEnv} from './test-environment.ts'
 import {expect,test,type Page} from '@playwright/test'
-import {execFileSync,spawnSync,spawn,type ChildProcess} from 'node:child_process'
+import {execFileSync,spawnSync,type ChildProcess} from 'node:child_process'
 import {once} from 'node:events'
 import {existsSync,mkdirSync,readFileSync,symlinkSync} from 'node:fs'
 import {join} from 'node:path'
@@ -18,8 +18,7 @@ test('Persönlicher DM-Zugang rotiert Sitzungen, übersteht Neustart und bleibt 
   const display=await playwright.request.newContext({baseURL:origin})
   const post=(page:Page,path:string,data:object)=>page.request.post(origin+path,{headers,data})
   async function start(data=dir){
-    child=spawn(process.execPath,['server/start.ts'],{env:testServerEnv(data,43179,undefined,'auth-fixture'),stdio:'ignore'})
-    await expect.poll(async()=>{try{return(await anonymous.get('/api/login',{timeout:1000})).status()}catch{return 0}}).toBe(200)
+    child=await startTestServer(data,43179,undefined,'auth-fixture')
   }
   async function stop(){
     if(child&&child.exitCode===null&&child.signalCode===null){

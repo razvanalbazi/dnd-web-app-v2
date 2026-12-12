@@ -1,14 +1,14 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer} from './test-environment.ts'
 import {test,expect} from '@playwright/test'
-import {spawn,execFileSync} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {DatabaseSync} from 'node:sqlite'
 import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
  const dir=caseDir(),origin='http://127.0.0.1:43173'
- const start=(dataDir=dir)=>spawn(process.execPath,['server/start.ts'],{env:testServerEnv(dataDir,43173),stdio:['ignore','pipe','inherit']})
- let child=start()
+ const start=(dataDir=dir)=>startTestServer(dataDir,43173)
+ let child=await start()
  async function ready(){await expect.poll(async()=>{try{return(await request.get(origin)).status()}catch{return 0}}).toBe(200)}
  async function stop(){if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill();await ended}}
  try{
@@ -112,9 +112,9 @@ test('Kampagne und Charakter überstehen Serverneustart',async({request})=>{
   expect(()=>execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored],{stdio:'pipe'})).toThrow()
   const recovered=new DatabaseSync(join(restored,'spieltisch.sqlite'),{readOnly:true})
   try{expect(recovered.prepare('SELECT name,hp FROM characters').get()).toMatchObject({name:'Enna',hp:12});expect(recovered.prepare('SELECT count(*) AS n FROM sessions').get()?.n).toBe(0)}finally{recovered.close()}
-  await stop();child=start();await ready()
+  await stop();child=await start();await ready()
   expect(await(await request.get(url)).json()).toMatchObject({name:'Archiv',characters:[{name:'Enna',hp:12}]})
-  await stop();child=start(restored);await ready()
+  await stop();child=await start(restored);await ready()
   expect((await request.get(url)).status()).toBe(401)
   expect((await request.get(origin+'/api/player')).status()).toBe(401)
   expect((await request.get(origin+'/api/display/events')).status()).toBe(401)

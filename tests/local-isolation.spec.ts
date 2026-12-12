@@ -1,8 +1,10 @@
+import {createServer} from 'node:http'
+import {once} from 'node:events'
 import {test,expect} from '@playwright/test'
 import {mkdirSync,symlinkSync,writeFileSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {studioNetwork} from '../server/studio-network.ts'
-import {caseDir,testPath,testServerEnv,primaryData,testBuild} from './test-environment.ts'
+import {caseDir,testPath,testServerEnv,primaryData,testBuild,startTestServer} from './test-environment.ts'
 
 test('Studio-Standardstart überschreibt geerbte Netzwerkwerte und LAN verlangt explizite private TLS-Konfiguration',()=>{
   const inherited={TABLE_HOST:'192.168.1.27',TABLE_TLS_CERT:'/fake/cert.pem',TABLE_TLS_KEY:'/fake/key.pem',
@@ -45,4 +47,15 @@ test('Automatisierte Teststarter nutzen private kanonische Fixture-Pfade und fes
     }
   }
   expect(readFileSync(db,'utf8')).toBe('Synthetische Wächterdatei')
+})
+
+test('Ein belegter Testport wird vor dem ersten HTTP-Request zurückgewiesen',async()=>{
+  let requests=0
+  const other=createServer((_,response)=>{requests++;response.end('Synthetische Kontrollinstanz')})
+  other.listen(43197,'127.0.0.1')
+  await once(other,'listening')
+  try{
+    await expect(startTestServer(caseDir(),43197)).rejects.toThrow('vor der Startbestätigung beendet')
+    expect(requests).toBe(0)
+  }finally{await new Promise<void>(resolve=>other.close(()=>resolve()))}
 })

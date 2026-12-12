@@ -1,6 +1,5 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer} from './test-environment.ts'
 import {test,expect} from '@playwright/test'
-import {spawn} from 'node:child_process'
 import {createHash,randomBytes} from 'node:crypto'
 import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
@@ -122,9 +121,7 @@ test('Schema 8 behält den privaten Kartenentwurf und die bestehende Beamerfreig
       .run('alt','Privater Hinterhalt','Freigegebene Furt',73,0,createHash('sha256').update(token).digest('hex'),Date.now()+600000)
   }finally{db.close()}
   const origin='http://127.0.0.1:43190'
-  const child=spawn(process.execPath,['server/start.ts'],{
-    env:testServerEnv(dir,43190),stdio:'ignore'
-  })
+  const child=await startTestServer(dir,43190)
   try{
     await expect.poll(async()=>{try{return(await request.get(origin)).status()}catch{return 0}}).toBe(200)
     expect((await request.post(origin+'/api/login',{headers:{origin},data:{key:readFileSync(join(dir,'dm-key'),'utf8')}})).status()).toBe(204)

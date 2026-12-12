@@ -1,6 +1,5 @@
-import {caseDir,testServerEnv} from './test-environment.ts'
+import {caseDir,startTestServer} from './test-environment.ts'
 import {test,expect,type Page} from '@playwright/test'
-import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -9,10 +8,8 @@ import {randomUUID} from 'node:crypto'
 test('DM vergibt einen Gegenstand einmalig und nur an die gewählte Figur',async({page,browser})=>{
   const origin='http://127.0.0.1:43189'
   const dir=caseDir()
-  const start=()=>spawn(process.execPath,['server/start.ts'],{
-    env:testServerEnv(dir,43189),stdio:'ignore'
-  })
-  let child=start()
+  const start=()=>startTestServer(dir,43189)
+  let child=await start()
   const players:Page[]=[]
   const stop=async()=>{
     if(child.exitCode!==null||child.signalCode!==null)return
@@ -115,7 +112,7 @@ test('DM vergibt einen Gegenstand einmalig und nur an die gewählte Figur',async
     await expect(other.getByText(itemName,{exact:true})).toHaveCount(0)
 
     await stop()
-    child=start()
+    child=await start()
     await ready()
     await recipient.reload()
     await expect(recipient.getByText(itemName,{exact:true})).toBeVisible()

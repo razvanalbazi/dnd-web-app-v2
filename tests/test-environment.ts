@@ -1,8 +1,9 @@
+import {spawn} from 'node:child_process'
 import {lstatSync,mkdtempSync,realpathSync,readFileSync,mkdirSync} from 'node:fs'
 import {dirname,join,relative,sep,isAbsolute} from 'node:path'
 
 export const testTempRoot=realpathSync('/tmp')
-const portAllowlist=new Set([43172,43173,43175,43176,43179,43189,43190,43294])
+const portAllowlist=new Set([43172,43173,43175,43176,43179,43189,43190,43197,43294])
 function below(root:string,path:string){
   const rel=relative(root,path)
   return !!rel&&rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel)
@@ -54,4 +55,31 @@ export function testServerEnv(dir:string,port:number,tls?:{key:string,cert:strin
     if(!below(data,file)||realpathSync(file)!==file||!lstatSync(file).isFile()||lstatSync(file).nlink!==1)throw Error('TLS-Fixture liegt außerhalb des Test-Datenordners.')
   }
   return {...env,TABLE_TLS_KEY:tls.key,TABLE_TLS_CERT:tls.cert}
+}
+
+export function startTestServer(dir:string,port:number,tls?:{key:string,cert:string},cookieScope?:string){
+  const child=spawn(process.execPath,['server/start.ts'],{env:testServerEnv(dir,port,tls,cookieScope),
+    stdio:['ignore','pipe','ignore']})
+  return new Promise<typeof child>((resolve,reject)=>{
+    const expected='Spieltisch bereit auf '+(tls?'https':'http')+'://127.0.0.1:'+port
+    let stdout=''
+    const timer=setTimeout(()=>failed(Error('Eigener Testserver hat den Start nicht bestätigt.')),8000)
+    function cleanup(){
+      clearTimeout(timer)
+      child.off('error',failed);child.off('exit',exited);child.stdout.off('data',onData)
+    }
+    function failed(error:Error){
+      cleanup()
+      if(child.exitCode===null&&child.signalCode===null)child.kill()
+      reject(error)
+    }
+    function exited(){
+      failed(Error('Eigener Testserver wurde vor der Startbestätigung beendet.'))
+    }
+    function onData(chunk:Buffer){
+      stdout+=chunk.toString()
+      if(stdout.split('\n').slice(0,-1).includes(expected)){cleanup();child.stdout.resume();resolve(child)}
+    }
+    child.once('error',failed);child.once('exit',exited);child.stdout.on('data',onData)
+  })
 }
