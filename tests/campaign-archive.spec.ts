@@ -1815,3 +1815,66 @@ test('Kapitelstapel bleibt privat, speichert Fortschritt und legt optionale Ques
     expect(existsSync(join(scratch,'abgewiesen','spieltisch.sqlite'))).toBe(false)
   }finally{await player.close()}
 })
+
+test('Talentstapel prüft Mindeststufe und zeigt nur die zugewiesene private Regel',async({page,browser})=>{
+  const sample={id:'Talent-Test',name:'Synthetisches Testtalent',text:'Manuelle Regel für die Spielleitung.',minimumLevel:4,execution:'manual'}
+  const data=Buffer.from(JSON.stringify({version:1,talents:[sample]}))
+  const manifest={format:'spieltisch-talent-library',version:1,files:{'talents.json':{bytes:data.length,
+    sha256:createHash('sha256').update(data).digest('hex')}}}
+  const archive=zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'talents.json',bytes:data}])
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel',{exact:true}).fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin}
+  const name='Talent-Testkampagne'
+  const {id}=await (await page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})).json()
+  const base=origin+'/api/dm/campaigns/'+id,api=(path:string,data:object)=>page.request.post(base+path,{headers,data})
+  const state=()=>page.request.get(base).then(r=>r.json())
+  for(const entry of [{name:'Erfahrene Figur',level:4},{name:'Junge Figur',level:1}]){
+    expect((await api('/characters',{...entry,hp:12})).status()).toBe(204)
+  }
+  const {characters}=await state()
+  const high=characters.find((row:{level:number})=>row.level===4)
+  const low=characters.find((row:{level:number})=>row.level===1)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  await page.getByText('Talentbibliothek',{exact:true}).click()
+  const panel=page.getByRole('region',{name:'Talentstapel'})
+  await panel.getByLabel('Talentpaket ZIP').setInputFiles({name:'talent.zip',mimeType:'application/zip',buffer:archive})
+  await panel.getByRole('button',{name:'Talentstapel prüfen'}).click()
+  await expect(panel.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  await panel.getByRole('button',{name:'Talentstapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toContainText('1 Talente übernommen')
+  await page.getByText(sample.name,{exact:true}).click()
+  const target=page.getByRole('combobox',{name:'Figur für Talentzuweisung',exact:true})
+  const assign={characterId:high.id,talentId:sample.id,assign:true,expected:false}
+  const path='/talent-library/assignment'
+  expect((await api(path,{...assign,characterId:low.id})).status()).toBe(422)
+  await target.selectOption(low.id)
+  await expect(page.getByRole('button',{name:'Talent zuweisen',exact:true})).toBeDisabled()
+  await target.selectOption(high.id)
+  await page.getByRole('button',{name:'Talent zuweisen',exact:true}).click()
+  await expect(page.getByText(sample.name+' · Zugewiesen',{exact:true})).toBeVisible()
+  expect((await api(path,assign)).status()).toBe(204)
+  const player=await browser.newPage({viewport:{width:390,height:844}})
+  try{
+    const {code}=await (await api('/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers,data:{name:'Gast im Talenttest',code}})).status()).toBe(204)
+    const {members}=await state()
+    expect((await api('/members/'+members[0].id,{character:high.id})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect(player.getByText(sample.name,{exact:true})).toBeVisible()
+    await player.getByText(sample.name,{exact:true}).click()
+    await expect(player.getByText(sample.text,{exact:true})).toBeVisible()
+    expect((await player.request.get(base+'/talent-library')).status()).toBe(401)
+    const dto=()=>player.request.get(origin+'/api/player').then(r=>r.json())
+    expect((await dto()).talents).toEqual([{name:sample.name,text:sample.text,minimumLevel:4,execution:'manual'}])
+    expect((await api('/characters/'+high.id,{name:high.name,hp:12,level:3})).status()).toBe(204)
+    await expect.poll(async()=>(await dto()).talents).toEqual([])
+    expect((await api('/characters/'+high.id,{name:high.name,hp:12,level:4})).status()).toBe(204)
+    expect((await dto()).talents).toHaveLength(1)
+    await page.getByRole('button',{name:'Zuweisung aufheben',exact:true}).click()
+    await expect.poll(async()=>(await dto()).talents).toEqual([])
+  }finally{await player.close()}
+})

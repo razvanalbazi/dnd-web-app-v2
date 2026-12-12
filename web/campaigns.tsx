@@ -1,3 +1,4 @@
+import {TalentLibrary} from './talent-library.js'
 import {LootLibrary} from './loot-library.js'
 import {StoryLibrary} from './story-library.js'
 import {SceneLibrary} from './scene-library.js'
@@ -135,6 +136,7 @@ export function Campaigns(){
       <SheetEditor name={h.name} details={h.details} url={url+'/characters/'+h.id+'/sheet'} reload={()=>refresh(active.id)}/>
      </div>)}</div>
      <PortraitStudio base={url} figures={active.characters} refresh={()=>refresh(active.id)}/>
+     <TalentLibrary campaign={active.id} heroes={active.characters}/>
      <ClassProfiles key={active.id} base={url} heroes={active.characters} refresh={()=>refresh(active.id)}/>
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>

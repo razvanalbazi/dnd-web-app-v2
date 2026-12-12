@@ -1,4 +1,4 @@
-import {SCENE_LOOT_SCHEMA_VERSION} from './loot-library.ts'
+import {TALENT_LIBRARY_SCHEMA_VERSION} from './talent-library.ts'
 import {existsSync} from 'node:fs'
 import {isAbsolute,join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
@@ -12,7 +12,7 @@ if(!existsSync(database))throw Error('Kein Spielstand am angegebenen Pfad.')
 const source=new DatabaseSync(database,{readOnly:true})
 try{
   const version=source.prepare('PRAGMA user_version').get()?.user_version
-  if(typeof version!=='number'||version<DM_AUTH_SCHEMA_VERSION||version>SCENE_LOOT_SCHEMA_VERSION)throw Error('Kein unterstütztes DM-Zugangsschema.')
+  if(typeof version!=='number'||version<DM_AUTH_SCHEMA_VERSION||version>TALENT_LIBRARY_SCHEMA_VERSION)throw Error('Kein unterstütztes DM-Zugangsschema.')
 }finally{source.close()}
 const db=new DatabaseSync(database)
 try{

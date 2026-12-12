@@ -1,3 +1,4 @@
+import type {TalentTemplate} from '../shared/talent-template.ts'
 import type {AssignedClassReference} from '../shared/blueprint-class.ts'
 import {PlayerQuests,type PublicQuest} from './quests.js'
 import {AbilityList} from './sheets.js'
@@ -11,7 +12,7 @@ import { attributes, type Details } from '../shared/sheet.js'
 type Item = ItemTraits & {artwork?:string,id:string,name:string,description:string,quantity:number,equipped:boolean}
 import {ClassFeatureList,PlayerClassReference} from './class-profiles.js'
 import {defaultBaseArmor,effectiveArmor,normalizedBaseArmor,type ArmorSource,type ClassFeatureStatus} from '../shared/combat.js'
-type Sheet = { portrait:string|null; armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; classReference:AssignedClassReference|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Sheet = { talents?:Omit<TalentTemplate,'id'>[]; portrait:string|null; armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; classReference:AssignedClassReference|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -86,7 +87,10 @@ export function Player() {
       <PlayerTurn key={sheet.campaign+sheet.hero}/>
       {sheet.classReference&&<PlayerClassReference reference={sheet.classReference}/>}
       {sheet.details&&<><section id="werte" tabIndex={-1} className="player-panel"><h3>Attribute</h3><p>Waffenbonus +{gear.attack} · Rüstungsklasse {effectiveArmor({armor:baseArmor,equipmentArmor:gear.armor,classArmor})}</p>
-      <p>{source?'Erfasste RK '+source.recordedArmor+' − enthaltener Ausrüstungsbonus '+source.includedArmor+' = Basis '+baseArmor:'Basis aus Kampagnenregeln '+baseArmor} · Ausrüstung +{gear.armor} · Klassenmerkmale +{classArmor}</p>{features.length>0&&<><h4>Klassenmerkmale</h4><ClassFeatureList features={features}/></>}<dl className="score-grid">{attributes.map(key=>{
+      <p>{source?'Erfasste RK '+source.recordedArmor+' − enthaltener Ausrüstungsbonus '+source.includedArmor+' = Basis '+baseArmor:'Basis aus Kampagnenregeln '+baseArmor} · Ausrüstung +{gear.armor} · Klassenmerkmale +{classArmor}</p>{features.length>0&&<><h4>Klassenmerkmale</h4><ClassFeatureList features={features}/></>}{sheet?.talents?.length?<><h4>Talente</h4><ul className="inventory-stacks">
+      {sheet.talents.map((talent,index)=><li key={index}><details><summary>{talent.name}</summary>
+        <p>Ab Stufe {talent.minimumLevel} · Manuelle Auswertung</p><p style={{whiteSpace:'pre-wrap'}}>{talent.text}</p>
+      </details></li>)}</ul></>:null}<dl className="score-grid">{attributes.map(key=>{
         const score=sheet.details!.scores[key],mod=Math.floor((score-10)/2)
         return <div key={key}><dt>{key}</dt><dd>{score} <small>({mod>=0?'+':''}{mod})</small></dd></div>
       })}</dl></section>
