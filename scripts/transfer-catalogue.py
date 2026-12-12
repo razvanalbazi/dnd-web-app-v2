@@ -32,6 +32,26 @@ def verify(db, schema="main"):
         raise ValueError("SQLite-Referenzprüfung fehlgeschlagen.")
 
 
+def check_global_keys(db, table, selector, campaign):
+    for index in db.execute(f"PRAGMA main.index_list({table})").fetchall():
+        if not index[2]:
+            continue
+        key_columns = db.execute(
+            "SELECT name,coll FROM pragma_index_xinfo(?) WHERE key=1", (index[1],)
+        ).fetchall()
+        if index[4] or any(name is None or coll != "BINARY" for name, coll in key_columns):
+            raise ValueError("Nicht unterstützter eindeutiger Index im Katalogschema.")
+        if any(name == selector for name, _ in key_columns):
+            continue
+        columns = [name.replace('"', '""') for name, _ in key_columns]
+        matches = " AND ".join(f'target."{name}"=incoming."{name}"' for name in columns)
+        if db.execute(
+            f"SELECT 1 FROM source.{table} AS incoming JOIN main.{table} AS target ON {matches} "
+            f"WHERE incoming.{selector}=? LIMIT 1", (campaign,)
+        ).fetchone():
+            raise ValueError("Ein globaler Katalogschlüssel ist bereits vergeben.")
+
+
 def add_catalogue(db, source, campaign, apply):
     db.execute("PRAGMA trusted_schema=OFF")
     db.execute("PRAGMA foreign_keys=ON")
@@ -53,6 +73,7 @@ def add_catalogue(db, source, campaign, apply):
             if not source_columns or source_columns != target_columns:
                 raise ValueError("Die Katalogtabellen stimmen nicht überein.")
             campaign_column = "id" if table == "campaigns" else "campaign"
+            check_global_keys(db, table, campaign_column, campaign)
             rows = f"SELECT * FROM source.{table} WHERE {campaign_column}=?"
             counts[table] = db.execute(f"SELECT count(*) FROM source.{table} WHERE {campaign_column}=?", (campaign,)).fetchone()[0]
             if apply:
@@ -68,6 +89,7 @@ def add_catalogue(db, source, campaign, apply):
 
 
 def transfer(source, target, campaign, backup=None):
+    source, target = protected_file(source), protected_file(target)
     if source.samefile(target):
         raise ValueError("Quelle und Ziel müssen unterschiedliche Datenbanken sein.")
     if backup is None:
@@ -78,6 +100,11 @@ def transfer(source, target, campaign, backup=None):
     parent = backup.parent.resolve(strict=True)
     if parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o077:
         raise ValueError("Sicherungsordner ist nicht privat.")
+    backup = parent / backup.name
+    reserved = {path.with_name("studio-running") for path in (source, target)}
+    reserved.update(Path(str(path) + suffix) for path in (source, target) for suffix in ("", "-journal", "-wal", "-shm"))
+    if backup in reserved:
+        raise ValueError("Sicherungsziel kollidiert mit einer SQLite- oder Sperrdatei.")
     if backup.exists():
         raise ValueError("Die Sicherungsdatei existiert bereits.")
     lock = target.with_name("studio-running")
@@ -104,7 +131,7 @@ def main():
     parser.add_argument("--apply-with-backup", type=Path)
     args = parser.parse_args()
     try:
-        counts = transfer(protected_file(args.source), protected_file(args.target), args.campaign_id, args.apply_with_backup)
+        counts = transfer(args.source, args.target, args.campaign_id, args.apply_with_backup)
     except (ValueError, sqlite3.Error, OSError):
         parser.exit(1, "Überführung abgebrochen. Quelle, Ziel, Schemas, Konflikte und Studio-Startlock prüfen.\n")
     print(json.dumps({"applied": args.apply_with_backup is not None, "rows": counts}))
