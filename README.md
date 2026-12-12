@@ -91,3 +91,10 @@ V3 ergänzt Gegenstandsprofile und wird über ZIP importiert. Je Gegenstand blei
 Im NSC-Verzeichnis verwaltet die Spielleitung Name, Rolle und private Notizen je Kampagne. Unter Quests bleiben Entwürfe im DM Studio. Eine veröffentlichte Fassung erscheint bei zugewiesenen Spielern der Kampagne. Spätere Änderungen an Text oder Status werden mit einer erneuten Freigabe sichtbar.
 
 Die Chronik hält Einträge der Spielleitung mit Serverzeit fest. Das Kompendium durchsucht Gegenstände, Klassenprofile, NSCs und Quests der gewählten Kampagne. Mit „Nachschlagen“ öffnet der DM die Details aus der jeweiligen Quelle.
+
+
+### Porträtpaket in eine bestehende Kampagne übernehmen
+
+In der gewünschten Kampagne unter „Charaktere“ das Porträtpaket prüfen und anschließend den Import bestätigen. Das Medien-ZIP enthält genau die beiden Dateien **manifest.json** und **portrait.png** im Archivstamm. Das Manifest verwendet **spieltisch-campaign**, Version 2, mit Dateigröße und SHA-256 für **portrait.png**. Unter **media** steht **version: 1** und unter **entries** genau ein Eintrag mit **id**, **kind: portrait**, **file: portrait.png** und **classId**. Die Klassen-Quell-ID muss bereits in der gewählten Kampagne importiert sein.
+
+Unterstützt wird ein nicht-interlaced RGB- oder RGBA-PNG mit 8 Bit pro Kanal bis 5 MiB, maximal 2048 Pixel je Achse und höchstens 2.097.152 Pixel insgesamt. Das Medien-ZIP hat eine Obergrenze von 6 MiB. Der Server prüft die PNG-Struktur und den Bilddatenstrom und liefert das Bild ohne Auflösungsmetadaten aus. Ein identischer Import verwendet dieselbe Medien-ID. Nach dem Import kann die Spielleitung das Porträt einer bestimmten Figur zuweisen oder wieder entfernen.

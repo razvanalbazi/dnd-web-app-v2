@@ -2,11 +2,14 @@ import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node
 import {crc32,inflateRawSync} from 'node:zlib'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
+import {portraitPng,maxPortraitBytes} from './png.ts'
+import {sourceItemId} from '../shared/blueprint-item.ts'
+import {portraitClass,storePortrait,type ImportedPortrait} from './portraits.ts'
 import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
-import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
+import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
-const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES]])
+const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES],['portrait.png',maxPortraitBytes]])
 const archiveType='application/zip'
 const directorySignature=0x02014b50
 const headerSignature=0x04034b50
@@ -20,13 +23,14 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-function directory(zip:Buffer):{entries:Entry[],offset:number}{
-  requireValid(zip.length>=22&&zip.length<=MAX_CAMPAIGN_ARCHIVE_BYTES)
+function directory(zip:Buffer,filename:'blueprint.json'|'portrait.png'):{entries:Entry[],offset:number}{
+  const budget=filename==='portrait.png'?MAX_MEDIA_ARCHIVE_BYTES:MAX_CAMPAIGN_ARCHIVE_BYTES
+  requireValid(zip.length>=22&&zip.length<=budget)
   const end=zip.length-22
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
   const offset=zip.readUInt32LE(end+16),bytes=zip.readUInt32LE(end+12)
   const count=zip.readUInt16LE(end+10)
-  requireValid(count===limits.size,'Das Paket muss genau zwei Dateien enthalten.')
+  requireValid(count===2,'Das Paket muss genau zwei Dateien enthalten.')
   requireValid(zip.readUInt32LE(end+4)===0&&zip.readUInt16LE(end+8)===count&&offset+bytes===end)
   const entries:Entry[]=[]
   const names=new Set<string>()
@@ -39,21 +43,21 @@ function directory(zip:Buffer):{entries:Entry[],offset:number}{
     const mode=(zip.readUInt32LE(cursor+38)>>>16)&0xf000
     requireValid((mode===0||mode===0x8000)&&!(zip.readUInt32LE(cursor+38)&0x10),'Nur reguläre Dateien sind zulässig.')
     const name=zip.toString('latin1',cursor+46,next),limit=limits.get(name)
-    requireValid(limit!==undefined&&!names.has(name),'Dateiname, Dateityp oder doppelter ZIP-Eintrag unzulässig.')
+    requireValid((name===filename||name==='manifest.json')&&limit!==undefined&&!names.has(name),'Dateiname, Dateityp oder doppelter ZIP-Eintrag unzulässig.')
     names.add(name)
     const flags=zip.readUInt16LE(cursor+8),method=zip.readUInt16LE(cursor+10)
     requireValid((method===0||method===8)&&!(flags&~(method===8?0x0806:0x0800)),'Nur unverschlüsselte Standard-ZIP-Einträge ohne Datenbeschreiber werden unterstützt.')
     const size=zip.readUInt32LE(cursor+24),compressed=zip.readUInt32LE(cursor+20)
-    requireValid(size>0&&size<=limit&&compressed>0&&compressed<=MAX_CAMPAIGN_ARCHIVE_BYTES,'Archiv überschreitet das zulässige Dateibudget.')
+    requireValid(size>0&&size<=limit&&compressed>0&&compressed<=budget,'Archiv überschreitet das zulässige Dateibudget.')
     entries.push({name,flags,method,checksum:zip.readUInt32LE(cursor+16),compressed,size,offset:zip.readUInt32LE(cursor+42)})
     cursor=next
   }
-  requireValid(cursor===end)
+  requireValid(cursor===end&&names.has('manifest.json')&&names.has(filename))
   return {entries:entries.sort((a,b)=>a.offset-b.offset),offset}
 }
 
-function readZip(zip:Buffer){
-  const {entries,offset}=directory(zip)
+function readZip(zip:Buffer,filename:'blueprint.json'|'portrait.png'){
+  const {entries,offset}=directory(zip,filename)
   const contents=new Map<string,Buffer>()
   let cursor=0
   for(const entry of entries){
@@ -89,24 +93,37 @@ function record(value:unknown,keys:string[]):value is Record<string,unknown>{
     Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))
 }
 
-function readCampaignArchive(zip:Buffer){
-  const contents=readZip(zip)
-  const manifest=contents.get('manifest.json')!,data=contents.get('blueprint.json')!
+function readPackage(zip:Buffer,filename:'blueprint.json'|'portrait.png',formatVersion:1|2){
+  const contents=readZip(zip,filename)
+  const manifest=contents.get('manifest.json')!,data=contents.get(filename)!
   let m:unknown
-  try{
-    m=parseUniqueJson(utf8.decode(manifest))
-  }catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
-  requireValid(record(m,['format','version','files'])&&m.format==='spieltisch-campaign'&&m.version===1,
-    'Nur das Manifestformat spieltisch-campaign in Version 1 wird unterstützt.')
-  requireValid(record(m.files,['blueprint.json']),'Das Manifest muss genau blueprint.json auflisten.')
-  const file=m.files['blueprint.json']
+  try{m=parseUniqueJson(utf8.decode(manifest))}
+  catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
+  requireValid(record(m,formatVersion===2?['format','version','files','media']:['format','version','files'])&&
+    m.format==='spieltisch-campaign'&&m.version===formatVersion,'Manifestversion und Dateien passen nicht zusammen.')
+  requireValid(record(m.files,[filename]),'Das Manifest muss alle Paketdateien auflisten.')
+  const file=m.files[filename]
   requireValid(record(file,['bytes','sha256'])&&Number.isSafeInteger(file.bytes)&&file.bytes===data.length&&
-    typeof file.sha256==='string'&&/^[a-f0-9]{64}$/.test(file.sha256),'Dateigröße oder SHA-256 im Manifest ungültig.')
-  requireValid(createHash('sha256').update(data).digest('hex')===file.sha256,'SHA-256 von blueprint.json stimmt nicht.')
-  try{
-    const blueprint=parseAnyBlueprint(utf8.decode(data))
-    return blueprint
-  }catch{throw new InvalidArchive('Bauplanschema oder Gegenstandsreferenzen sind ungültig.')}
+    typeof file.sha256==='string'&&sha256.test(file.sha256),'Dateigröße oder SHA-256 im Manifest ungültig.')
+  requireValid(digest(data)===file.sha256,'SHA-256 einer Paketdatei stimmt nicht.')
+  return {data,sourceHash:file.sha256,media:m.media}
+}
+
+function readCampaignArchive(zip:Buffer){
+  const {data}=readPackage(zip,'blueprint.json',1)
+  try{return parseAnyBlueprint(utf8.decode(data))}
+  catch{throw new InvalidArchive('Bauplanschema oder Bauplanverweise sind ungültig.')}
+}
+
+function readPortraitArchive(zip:Buffer):ImportedPortrait{
+  const {data,sourceHash,media}=readPackage(zip,'portrait.png',2)
+  requireValid(record(media,['version','entries'])&&media.version===1&&Array.isArray(media.entries)&&media.entries.length===1,
+    'Das Medienmanifest muss genau ein Porträt beschreiben.')
+  const entry:unknown=media.entries[0]
+  requireValid(record(entry,['id','kind','file','classId'])&&sourceItemId(entry.id)&&entry.kind==='portrait'&&entry.file==='portrait.png'&&sourceItemId(entry.classId),
+    'Ungültiger Medienverweis.')
+  try{return {...portraitPng(data),sourceId:entry.id,classId:entry.classId,sourceHash}}
+  catch{throw new InvalidArchive('Das Porträt muss ein gültiges, unterstütztes PNG im zulässigen Größenbereich sein.')}
 }
 
 const digest=(zip:Buffer)=>createHash('sha256').update(zip).digest('hex')
@@ -129,7 +146,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
       timingSafeEqual(signature(session,hash,parts[1]),Buffer.from(parts[2],'hex'))
   }
   app.register(async scoped=>{
-    scoped.addContentTypeParser(archiveType,{parseAs:'buffer',bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(_req,body,done)=>done(null,body))
+    scoped.addContentTypeParser(archiveType,{parseAs:'buffer',bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},(_req,body,done)=>done(null,body))
     scoped.post<{Body:Buffer}>('/api/dm/campaign-archives/preview',{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
       if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body))return res.code(415).send({error:'ZIP als application/zip senden.'})
       try{
@@ -146,6 +163,29 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
         throw error
       }
     })
+    for(const confirm of [false,true]){
+      const path='/api/dm/campaigns/:campaign/portrait-archives/'+(confirm?'import':'preview')
+      scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},(req,res)=>{
+        if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
+          return res.code(415).send({error:'ZIP als application/zip senden.'})
+        }
+        const {campaign}=req.params
+        const scope=campaign+':portrait:'+digest(req.body),session=sessionId(req.headers.cookie)
+        if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
+          return res.code(409).send({error:'Porträt erneut für diese Kampagne vorprüfen.'})
+        }
+        try{
+          const portrait=readPortraitArchive(req.body),target=portraitClass(db,campaign,portrait.classId)
+          if(!target)return res.code(400).send({error:'Die Porträtklasse fehlt in dieser Kampagne.'})
+          if(!confirm)return {sourceId:portrait.sourceId,className:target.name,width:portrait.width,height:portrait.height,ticket:issueTicket(session,scope)}
+          const receipt=storePortrait(db,campaign,portrait)
+          return receipt??res.code(409).send({error:'Diese Medien-ID gehört bereits zu einem anderen Porträt.'})
+        }catch(error){
+          if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+          throw error
+        }
+      })
+    }
     scoped.get<{Params:{digest:string,order:string}}>('/api/dm/campaign-archives/receipt/:digest/:order',(req,res)=>{
       const {digest:archive,order}=req.params
       if(!sha256.test(archive)||!sha256.test(order))return res.code(400).send()

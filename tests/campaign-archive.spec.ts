@@ -1,8 +1,9 @@
+import {pngChunk} from '../server/png.ts'
 import {expect,test} from '@playwright/test'
 import {createHash,randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {crc32,deflateRawSync} from 'node:zlib'
+import {crc32,deflateRawSync,deflateSync} from 'node:zlib'
 import {MAX_CAMPAIGN_ARCHIVE_BYTES} from '../shared/campaign-archive.ts'
 
 function orderFingerprint(sha256:string,name:string){
@@ -511,4 +512,111 @@ test('V4 bindet Klassenquellen an Spezialisierungen und zeigt nur die zugewiesen
     await expect(display.getByLabel('Schwarzbild')).toBeVisible()
     expect((await display.request.get(origin+prefix+'/class-profiles')).status()).toBe(401)
   }finally{await Promise.all([player.close(),display.close()])}
+})
+
+test('Medien-ZIP ergänzt eine vorhandene Klasse; nur die gebundene Spielerfigur erhält das Porträt',async({page,browser})=>{
+  const klass={id:'Portrait-Klasse',name:'Synthetische Wegkunst',origin:'Test',startingLevel:1,
+    attribute:{name:'Weisheit',primary:1,secondary:1},starting:{context:'Synthetische Referenz',values:[{key:'LP',value:9}]},
+    loadout:{gold:0,page:1,equipment:[],inventory:[]},abilities:[],progression:[],
+    source:{document:'Testquelle',pages:[{page:1,text:'Synthetische Regelreferenz'}]}}
+  const plan={version:4,items:[],recipes:[],classes:[klass],specializations:[
+    {id:'Portrait-Pfad',classId:klass.id,name:'Testpfad',availableAtLevel:1,sourcePages:[1],execution:'Manuell',rules:[]}]}
+  const header=Buffer.alloc(13)
+  header.writeUInt32BE(4);header.writeUInt32BE(4,4);header[8]=8;header[9]=2
+  const signature=Buffer.from([137,80,78,71,13,10,26,10]),pixels=Buffer.alloc(52,136)
+  for(let row=0;row<4;row++)pixels[row*13]=0
+  const idat=pngChunk('IDAT',deflateSync(pixels)),end=pngChunk('IEND',Buffer.alloc(0))
+  const bitmap=Buffer.concat([signature,pngChunk('IHDR',header),idat,end])
+  const media=(image=bitmap,classId=klass.id,sha=createHash('sha256').update(image).digest('hex'))=>{
+    const manifest={format:'spieltisch-campaign',version:2,files:{'portrait.png':{bytes:image.length,sha256:sha}},
+      media:{version:1,entries:[{id:'Portrait-Quelle',kind:'portrait',file:'portrait.png',classId}]}}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'portrait.png',bytes:image}])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden'}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin,'content-type':'application/zip'}
+  const post=(path:string,data:object)=>page.request.post(origin+path,{headers:{origin},data})
+  const get=async(path:string)=>(await(await page.request.get(origin+path)).json())
+  const buildUrl='/api/dm/campaign-archives'
+  const raw=zip(members(plan))
+  const {ticket}=await(await page.request.post(origin+buildUrl+'/preview',{headers,data:raw})).json()
+  const name='Synthetischer Medienpilot'
+  const {id}=await(await page.request.post(origin+buildUrl+'/import',{
+    headers:{...headers,'x-archive-ticket':ticket,'x-campaign-name':encodeURIComponent(name)},data:raw})).json()
+  const path='/api/dm/campaigns/'+id
+  const {id:foreign}=await(await post('/api/dm/campaigns',{name:'Andere Medienkampagne'})).json()
+  const before=await get('/api/dm/campaigns')
+  const specBefore=await get(path+'/class-profiles')
+  const mediaBase=origin+path+'/portrait-archives'
+  const hugeHeader=Buffer.from(header)
+  hugeHeader.writeUInt32BE(2049)
+  const invalid=[media(bitmap,'Unbekannt'),media(bitmap,klass.id,'0'.repeat(64)),media(Buffer.concat([bitmap,Buffer.from([0])])),
+    media(Buffer.concat([signature,pngChunk('IHDR',hugeHeader),idat,end])),media(Buffer.from('Kein PNG'))]
+  for(const image of invalid)expect((await page.request.post(mediaBase+'/preview',{headers,data:image})).status()).toBe(400)
+  const packaged=media()
+  expect((await page.request.post(mediaBase+'/import',{headers,data:packaged})).status()).toBe(409)
+  const mediaTicket=(await(await page.request.post(mediaBase+'/preview',{headers,data:packaged})).json()).ticket
+  expect((await page.request.post(origin+'/api/dm/campaigns/'+foreign+'/portrait-archives/import',{
+    headers:{...headers,'x-archive-ticket':mediaTicket},data:packaged})).status()).toBe(409)
+  expect(await get(path+'/portraits')).toEqual({portraits:[]})
+
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  const panel=page.getByRole('region',{name:'Porträts'})
+  await panel.getByLabel('Porträtpaket ZIP').setInputFiles({name:'synthetisch.zip',mimeType:'application/zip',buffer:packaged})
+  await panel.getByRole('button',{name:'Porträtpaket prüfen',exact:true}).click()
+  await expect(panel.getByText(/Geprüft:.*4 × 4/)).toBeVisible()
+  await panel.getByRole('button',{name:'Porträtimport bestätigen',exact:true}).click()
+  const dmImage=panel.getByRole('img',{name:'Porträt zu '+klass.name})
+  await expect(dmImage).toBeVisible()
+  await expect.poll(()=>dmImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBe(4)
+  const {portraits}=await get(path+'/portraits')
+  expect(portraits).toHaveLength(1)
+  const asset=portraits[0].id
+  expect(await(await page.request.post(mediaBase+'/import',{headers:{...headers,'x-archive-ticket':mediaTicket},data:packaged})).json()).toEqual({id:asset})
+  expect(await get('/api/dm/campaigns')).toEqual(before)
+  expect(await get(path+'/class-profiles')).toEqual(specBefore)
+
+  const owner=await browser.newPage({viewport:{width:390,height:844}}),other=await browser.newPage(),display=await browser.newPage()
+  const playerUrl=origin+'/api/player/portrait/'+asset
+  try{
+    async function connect(client:typeof owner,actor:string){
+      expect((await post(path+'/characters',{name:actor,hp:8})).status()).toBe(204)
+      const {code}=await(await post(path+'/invite',{})).json()
+      expect((await client.request.post(origin+'/api/player/join',{headers:{origin},data:{name:actor,code}})).status()).toBe(204)
+      const table=await get(path)
+      const character=table.characters.find((row:{name:string})=>row.name===actor)
+      const member=table.members.find((row:{name:string})=>row.name===actor)
+      expect((await post(path+'/members/'+member.id,{character:character.id})).status()).toBe(204)
+      await client.goto(origin+'/player')
+      await expect(client.getByRole('heading',{name:actor,exact:true})).toBeVisible()
+    }
+    await connect(owner,'Synthetische Bildfigur')
+    await connect(other,'Anderer Testcharakter')
+    expect((await owner.request.get(playerUrl)).status()).toBe(404)
+    expect((await other.request.get(origin+path+'/portraits/'+asset)).status()).toBe(401)
+    await page.reload()
+    await page.getByRole('button',{name,exact:true}).click()
+    const picker=panel.getByRole('combobox',{name:'Porträt für Synthetische Bildfigur',exact:true})
+    await picker.selectOption(asset)
+    await picker.locator('xpath=ancestor::form[1]').getByRole('button',{name:'Porträtzuweisung speichern'}).click()
+    await expect(panel.getByText('Porträt für diese Figur freigegeben.',{exact:true})).toBeVisible()
+    await owner.reload()
+    const img=owner.getByRole('img',{name:'Porträt deiner Figur'})
+    await expect(img).toBeVisible()
+    await expect.poll(()=>img.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBe(4)
+    expect((await owner.request.get(playerUrl)).headers()['cache-control']).toBe('no-store')
+    expect((await other.request.get(playerUrl)).status()).toBe(404)
+    await page.getByRole('button',{name:'Beamer verbinden'}).click()
+    await display.goto(await page.getByLabel('Beamerlink').inputValue())
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(playerUrl)).status()).toBe(404)
+    expect((await display.request.get(origin+path+'/portraits/'+asset)).status()).toBe(401)
+    await picker.selectOption('')
+    await picker.locator('xpath=ancestor::form[1]').getByRole('button',{name:'Porträtzuweisung speichern'}).click()
+    await expect(panel.getByText('Porträtfreigabe entfernt.',{exact:true})).toBeVisible()
+    expect((await owner.request.get(playerUrl)).status()).toBe(404)
+  }finally{await Promise.all([owner.close(),other.close(),display.close()])}
 })

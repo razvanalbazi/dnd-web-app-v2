@@ -46,3 +46,5 @@
 .display-map-controls output {padding:0 .35rem;font-variant-numeric:tabular-nums}
 
 .item-rule-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.imported-portrait { width: clamp(6rem, 14vw, 10rem); height: auto; border-radius: .45rem; }

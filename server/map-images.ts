@@ -1,16 +1,11 @@
+import {pngChunk} from './png.ts'
 import type {DatabaseSync} from 'node:sqlite'
 import type {FastifyInstance} from 'fastify'
 import {createHash,randomUUID} from 'node:crypto'
-import {crc32,deflateSync} from 'node:zlib'
+import {deflateSync} from 'node:zlib'
 
 const maxPixels=2_097_152
 const maxBytes=8*1024*1024
-function pngChunk(type:string,bytes:Buffer){
-  const name=Buffer.from(type),chunk=Buffer.alloc(bytes.length+12)
-  chunk.writeUInt32BE(bytes.length);name.copy(chunk,4);bytes.copy(chunk,8)
-  chunk.writeUInt32BE(crc32(bytes,crc32(name)),8+bytes.length)
-  return chunk
-}
 // Encode only visible pixels. Covered cells contain a constant colour in the actual PNG.
 function render(rgb:Uint8Array,width:number,height:number,mask:number){
   const stride=1+width*3,rows=Buffer.alloc(stride*height)

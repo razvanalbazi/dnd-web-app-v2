@@ -11,7 +11,7 @@ import { attributes, type Details } from '../shared/sheet.js'
 type Item = ItemTraits & {id:string,name:string,description:string,quantity:number,equipped:boolean}
 import {ClassFeatureList,PlayerClassReference} from './class-profiles.js'
 import {defaultBaseArmor,effectiveArmor,normalizedBaseArmor,type ArmorSource,type ClassFeatureStatus} from '../shared/combat.js'
-type Sheet = { armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; classReference:AssignedClassReference|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
+type Sheet = { portrait:string|null; armorSource:ArmorSource|null; baseArmor:number|null; classFeatures:ClassFeatureStatus[]; quests:PublicQuest[]; classProfile:{name:string,specialization:string}|null; classReference:AssignedClassReference|null; characterId:string|null; handout:{title:string,text:string}|null; inventory:Item[]; gold:number; player:string; campaign:string; hero:string|null; hp:number|null; maxHp:number|null; archetype:string|null; level:number|null; details:Details|null }
 
 const sections = new Set(['figur','werte','faehigkeiten','inventar','handel'])
 function invitation() {
@@ -76,7 +76,7 @@ export function Player() {
     {code?<form className="join-card" onSubmit={join}><label>Dein Spielername<input name="name" maxLength={100} required/></label><button disabled={working}>Speichern</button></form>:sheet&&<>
       <div className="campaign-line">{sheet.campaign}</div>
       {sheet.hero?<><section id="figur" tabIndex={-1} className="hero-card">
-        <img className="portrait" src="/art/wanderer.webp" alt="Illustration einer vermummten reisenden Person"/>
+        <img className="portrait" src={sheet.portrait?"/api/player/portrait/"+sheet.portrait:"/art/wanderer.webp"} alt={sheet.portrait?"Porträt deiner Figur":"Illustration einer vermummten reisenden Person"}/>
         <div className="hero-identity"><h2>{sheet.hero}</h2><p>{sheet.archetype ? sheet.archetype+' · ' : ''}Stufe {sheet.level}</p>{sheet.classProfile&&<p>{[sheet.classProfile.name,sheet.classProfile.specialization].filter(Boolean).join(' · ')}</p>}</div>
         <div className="vital"><span aria-hidden="true">♥</span> <strong>{sheet.hp}</strong> Lebenspunkte</div>
         <small>LP-Maximum {sheet.maxHp}</small>

@@ -33,7 +33,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
     const id=req.params.campaign
     const campaign=db.prepare('SELECT * FROM campaigns WHERE id=?').get(id)
     if(!campaign)return res.code(404).send()
-    return {...campaign,ruleProfile:ruleProfile(db,id),...(db.prepare('SELECT 1 FROM ferry_demos WHERE campaign=?').get(id)?{demo:true}:{}),characters:db.prepare('SELECT id,name,hp,COALESCE(max_hp,hp) AS maxHp,archetype,level FROM characters WHERE campaign=? ORDER BY rowid').all(id).map(row=>({...row,armorProfile:armorProfile(db,id,String(row.id)),classProfile:profileFor(db,id,String(row.id))??null,classFeatures:classFeaturesFor(db,String(row.id)),details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
+    return {...campaign,ruleProfile:ruleProfile(db,id),...(db.prepare('SELECT 1 FROM ferry_demos WHERE campaign=?').get(id)?{demo:true}:{}),characters:db.prepare('SELECT h.id,h.name,h.hp,COALESCE(h.max_hp,h.hp) AS maxHp,h.archetype,h.level,p.asset AS portrait FROM characters h LEFT JOIN character_portraits p ON p.campaign=h.campaign AND p.character=h.id WHERE h.campaign=? ORDER BY h.rowid').all(id).map(row=>({...row,armorProfile:armorProfile(db,id,String(row.id)),classProfile:profileFor(db,id,String(row.id))??null,classFeatures:classFeaturesFor(db,String(row.id)),details:loadDetails(db,String(row.id))})),members:db.prepare("SELECT id,name,character,session IS NULL AS dormant FROM members WHERE campaign=? AND name<>''").all(id)}
   })
   app.post<Route>('/api/dm/campaigns/:campaign',(req,res)=>{
     if(!name(req.body?.name))return res.code(400).send()
@@ -88,7 +88,7 @@ export function campaigns(app:FastifyInstance,db:DatabaseSync) {
   })
   app.get('/api/player',(req,res)=>{
     const token=req.headers.cookie?.match(/(?:^|;\s*)player=([\w-]+)/)?.[1]??''
-    const row=db.prepare('SELECT m.name AS player,c.id AS campaignId,c.name AS campaign,h.name AS hero,h.hp,COALESCE(h.max_hp,h.hp) AS maxHp,h.archetype,h.level,h.id AS characterId FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
+    const row=db.prepare('SELECT m.name AS player,c.id AS campaignId,c.name AS campaign,h.name AS hero,h.hp,COALESCE(h.max_hp,h.hp) AS maxHp,h.archetype,h.level,h.id AS characterId,p.asset AS portrait FROM members m JOIN campaigns c ON c.id=m.campaign LEFT JOIN characters h ON h.id=m.character AND h.campaign=m.campaign LEFT JOIN character_portraits p ON p.campaign=h.campaign AND p.character=h.id WHERE m.session=? AND m.expires>?').get(hash(token),Date.now())
     if(!row)return res.code(401).send()
     const {characterId,campaignId,...sheet}=row
     const profile=characterId?profileFor(db,String(campaignId),String(characterId)):undefined

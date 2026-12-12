@@ -1,3 +1,4 @@
+import {PortraitStudio} from './portraits.js'
 import {DemoStart,DemoGuide} from './ferry-demo.js'
 import {CampaignBook} from './campaign-book.js'
 import {QuestEditor} from './quests.js'
@@ -18,7 +19,7 @@ import {useState,useEffect,useRef,type FormEvent} from 'react'
 type Named={id:string,name:string}
 type Profile = {archetype:string,level:number,maxHp?:number}
 import type {ArmorProfile,ClassFeatureStatus,RuleProfile} from '../shared/combat.js'
-type Hero=Named & Profile & {armorProfile:ArmorProfile,classFeatures:ClassFeatureStatus[],hp:number,maxHp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
+type Hero=Named & Profile & {portrait:string|null,armorProfile:ArmorProfile,classFeatures:ClassFeatureStatus[],hp:number,maxHp:number,details:Details,classProfile:{id:string,name:string,specialization:string}|null}
 type Campaign=Named & {ruleProfile:RuleProfile,demo?:boolean,characters:Hero[],members:(Named & {character:string|null,dormant:number})[]}
 async function api<T>(url:string,body?:object):Promise<T>{
  const response=await fetch(url,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})
@@ -127,6 +128,7 @@ export function Campaigns(){
       <ArmorProfileEditor name={h.name} url={url+'/characters/'+h.id+'/armor-profile'} profile={h.armorProfile} refresh={()=>refresh(active.id)}/>
       <SheetEditor name={h.name} details={h.details} url={url+'/characters/'+h.id+'/sheet'} reload={()=>refresh(active.id)}/>
      </div>)}</div>
+     <PortraitStudio base={url} figures={active.characters} refresh={()=>refresh(active.id)}/>
      <ClassProfiles key={active.id} base={url} heroes={active.characters} refresh={()=>refresh(active.id)}/>
      <Editor label="Neuer Charakter" hp={10} profile={{archetype:"",level:1}} save={async(name,hp,profile)=>{await api(url+'/characters',{name,hp,...profile});await refresh(active.id)}}/>
     </section>
