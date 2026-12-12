@@ -105,6 +105,7 @@ async function verify(db:DatabaseSync,verifyCodec=false){
  }
  if(version>=SCENE_MEDIA_SCHEMA_VERSION)await verifySceneMediaBackup(db,verifyCodec)
  if(version>=ATMOSPHERE_PROJECTION_SCHEMA_VERSION){
+  db.prepare('SELECT projection_revision FROM scenes LIMIT 0').all()
   db.prepare('SELECT campaign,draft_source,live_source,revision FROM atmosphere_projection LIMIT 0').all()
   const wrong=db.prepare(`SELECT 1 FROM atmosphere_projection a JOIN scene_import_sources s
     ON s.campaign=a.campaign AND (s.source_id=a.draft_source OR s.source_id=a.live_source)

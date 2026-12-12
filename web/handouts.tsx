@@ -48,7 +48,7 @@ function Editor({id}:{id:string}){
       }
       if(!response.ok)throw Error()
       if(onDisplay){
-        window.dispatchEvent(new CustomEvent('spieltisch:display-handout',{detail:{campaign:id,title:saved.title}}))
+        window.dispatchEvent(new CustomEvent('spieltisch:display-handout',{detail:{campaign:id,projectionRevision:response.headers.get('X-Projection-Revision'),title:saved.title}}))
         setStatus('Handout auf dem Beamer freigegeben.')
         return
       }

@@ -1526,8 +1526,23 @@ test('Importierte Atmosphäre bleibt bis zur ausdrücklichen Beamer-Freigabe pri
     await expect(projectedImage).toBeVisible()
     await expect(display.getByLabel('Schwarzbild')).toBeVisible()
     expect((await display.request.get(base+'/scene-media/'+sha)).status()).toBe(401)
-    const stale=await page.request.post(base+'/projection',{headers,data:{action:'publish',mode:'atmosphere',title:template.title,asset:null}})
+    const state=async()=>await (await page.request.get(base+'/projection')).json()
+    const old=(await state()).projectionRevision
+    const release={action:'publish',mode:'atmosphere',title:template.title,asset:sha,expectedRevision:old}
+    const project=(data:object)=>page.request.post(base+'/projection',{headers,data})
+    const stale=await project({...release,asset:null})
     expect(stale.status()).toBe(409)
+    await page.getByRole('button',{name:'Schwarzbild'}).click()
+    expect((await project(release)).status()).toBe(409)
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    const handout={title:'Testaushang',text:'Ein öffentlicher Testhinweis ohne private Figuren.'}
+    const stored=await (await page.request.post(base+'/handout',{headers,data:{action:'save',revision:0,...handout}})).json()
+    const beforeHandout=(await state()).projectionRevision
+    expect((await project({action:'handout',revision:stored.revision,...handout})).status()).toBe(204)
+    expect((await project({...release,expectedRevision:beforeHandout})).status()).toBe(409)
+    await expect(display.getByRole('heading',{name:handout.title,exact:true})).toBeVisible()
+    await page.reload()
+    await page.getByRole('button',{name,exact:true}).click()
     await page.getByRole('button',{name:'Szene freigeben'}).click()
     const live=display.getByRole('img',{name:'Importierte Atmosphäre: '+template.title,exact:true})
     await expect(live).toBeVisible()

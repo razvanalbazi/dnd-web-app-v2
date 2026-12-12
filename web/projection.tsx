@@ -7,7 +7,7 @@ type PublishedMode=Mode|'handout'
 type State={revision?:string,published?:string,text?:string,black:boolean,mode?:PublishedMode,grid?:number}
 type ProjectionRecord={
   layers:Layers,mode:Mode, drafts:Drafts, published:string|null, publishedMode:PublishedMode|null,
-  black:boolean, grid:number, atmosphereAssets:{draft:string|null,live:string|null}
+  black:boolean, grid:number, projectionRevision:string, atmosphereAssets:{draft:string|null,live:string|null}
 }
 
 function Atmosphere({title,src}:{title:string,src?:string}){
@@ -87,6 +87,7 @@ function DisplayMap({scene}:{scene:State}){
 export function Projection({id}:{id:string}){
  const [layers,setLayers]=useState<Layers>({asset:null,liveAsset:null,mask:0,revision:null})
  const [mode,setMode]=useState<Mode>('map')
+ const [projectionRevision,setProjectionRevision]=useState('initial')
  const [atmosphereAssets,setAtmosphereAssets]=useState<{draft:string|null,live:string|null}>({draft:null,live:null})
  const [edits,setEdits]=useState<Drafts>({map:'',atmosphere:''}),[saved,setSaved]=useState<Drafts>({map:'',atmosphere:''})
  const [grid,setGrid]=useState(48),[appliedGrid,setAppliedGrid]=useState(48)
@@ -110,7 +111,7 @@ export function Projection({id}:{id:string}){
    void fetch(url,{signal:controller.signal}).then(async r=>{if(!r.ok)throw Error();return r.json()}).then((s:ProjectionRecord)=>{
     if(controller.signal.aborted||requestVersion!==version)return
     if(settings.current)settings.current.open=!s.drafts[s.mode]
-    setAtmosphereAssets(s.atmosphereAssets);setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
+    setProjectionRevision(s.projectionRevision);setAtmosphereAssets(s.atmosphereAssets);setLayers(s.layers);setMode(s.mode);setEdits(s.drafts);setSaved(s.drafts);setGrid(s.grid);setAppliedGrid(s.grid)
     setMeasured('');setPublished(s.published);setPublishedMode(s.publishedMode);setBlack(!!s.black)
    }).catch(()=>{if(!controller.signal.aborted&&requestVersion===version)setStatus('Vorschau konnte nicht geladen werden.')})
   }
@@ -124,8 +125,9 @@ export function Projection({id}:{id:string}){
 
  useEffect(()=>{
   function handoutConfirmed(event:Event){
-   const details=(event as CustomEvent<{campaign:string,title:string}>).detail
+   const details=(event as CustomEvent<{campaign:string,title:string,projectionRevision:string|null}>).detail
    if(details?.campaign!==id)return
+   if(details.projectionRevision)setProjectionRevision(details.projectionRevision)
    setPublishedMode('handout');setPublished(details.title);setBlack(false);setMeasured('')
   }
   window.addEventListener('spieltisch:display-handout',handoutConfirmed)
@@ -137,7 +139,7 @@ export function Projection({id}:{id:string}){
   sending.current=true;setBusy(true)
   try{
    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{asset:mode==='map'?layers.asset:atmosphereAssets.draft}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
+    action:operation,mode:nextMode,title,grid,...(operation==='publish'?{expectedRevision:projectionRevision,asset:mode==='map'?layers.asset:atmosphereAssets.draft}:{}),...(operation==='grid'?{expectedGrid:appliedGrid}:{})
    })})
    if(r.status===409&&operation==='grid'){
     const latest=await fetch(url)
@@ -146,8 +148,13 @@ export function Projection({id}:{id:string}){
     setGrid(current.grid);setAppliedGrid(current.grid);setMeasured('')
     setStatus('Raster wurde inzwischen geändert. Bitte auf der Projektion erneut messen.');return
    }
-   if(r.status===409){setStatus('Entwurf wurde geändert. Bitte Kampagne erneut öffnen.');return}
+   if(r.status===409){
+    window.dispatchEvent(new CustomEvent('spieltisch:projection-draft',{detail:{campaign:id}}))
+    setStatus('Die Projektion wurde inzwischen geändert. Bitte Entwurf prüfen und erneut freigeben.');return
+   }
    if(!r.ok)throw Error()
+   const revision=r.headers.get('X-Projection-Revision')
+   if(revision)setProjectionRevision(revision)
    if(operation==='mode'){setMode(nextMode);setMeasured('')}
    if(operation==='invite')setLink(location.origin+'/display#'+(await r.json()).code)
    if(operation==='publish'){if(mode==='map'){const fresh=await fetch(url);if(!fresh.ok)throw Error();setLayers((await fresh.json()).layers)}else setAtmosphereAssets(current=>({...current,live:current.draft}));setPublished(title.trim());setPublishedMode(mode);setBlack(false)}

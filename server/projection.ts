@@ -43,15 +43,15 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
  mapRoutes(app,db,send)
  atmosphereMedia(app,db)
  const endpoint='/api/dm/campaigns/:campaign/projection'
- type Route={Params:{campaign:string},Body:{text?:string,revision?:number,asset?:string|null,source?:string,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
+ type Route={Params:{campaign:string},Body:{text?:string,revision?:number,asset?:string|null,source?:string,expectedRevision?:string,action:string,mode?:Mode,title:string,grid:number,expectedGrid?:number}}
  app.get<Route>(endpoint,(req,res)=>{
   const id=req.params.campaign
   if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(id))return res.code(404).send()
-  const row=db.prepare('SELECT mode,draft,atmosphere,published,published_mode AS publishedMode,grid,black FROM scenes WHERE campaign=?').get(id)
+  const row=db.prepare('SELECT mode,draft,atmosphere,published,published_mode AS publishedMode,grid,black,projection_revision FROM scenes WHERE campaign=?').get(id)
   const mode=row?.mode==='atmosphere'?'atmosphere':'map'
   const drafts={map:row?.draft??'',atmosphere:row?.atmosphere??''}
   const projected=db.prepare('SELECT title FROM display_handouts WHERE campaign=?').get(id)
-  return {layers:mapDraft(db,id),atmosphereAssets:atmosphereAssets(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
+  return {layers:mapDraft(db,id),projectionRevision:row?.projection_revision??'initial',atmosphereAssets:atmosphereAssets(db,id),draft:drafts[mode],mode,drafts,published:projected?.title??row?.published??null,publishedMode:projected?'handout':row?.publishedMode??null,grid:row?.grid??48,black:row?.black??1}
  })
  app.post<Route>(endpoint,{bodyLimit:24576},(req,res)=>{
   const id=req.params.campaign
@@ -60,6 +60,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
   const body=req.body
   if(body?.mode!==undefined&&!validMode(body.mode))return res.code(400).send()
   const mode=body?.mode??'map'
+  const nextRevision=randomUUID()
   const column=mode==='map'?'draft':'atmosphere'
   switch(body?.action){
    case 'mode':
@@ -87,7 +88,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
       AND length(trim(title))>0 AND length(trim(body))>0
       ON CONFLICT(campaign) DO UPDATE SET title=excluded.title,body=excluded.body`).run(id,body.revision!,body.title,body.text)
      if(!selected.changes){db.exec('ROLLBACK');return res.code(409).send()}
-     db.prepare('UPDATE scenes SET black=0 WHERE campaign=?').run(id)
+     db.prepare('UPDATE scenes SET black=0,projection_revision=? WHERE campaign=?').run(nextRevision,id)
      db.exec('COMMIT')
     }catch(error){db.exec('ROLLBACK');throw error}
     break
@@ -96,9 +97,13 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
     if(typeof body.title!=='string')return res.code(400).send()
     db.exec('BEGIN IMMEDIATE')
     try{
-     const before=db.prepare('SELECT black,published_mode FROM scenes WHERE campaign=?').get(id)
-     const updated=db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0
-       WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,id,mode,body.title.trim())
+     const before=db.prepare('SELECT black,published_mode,projection_revision FROM scenes WHERE campaign=?').get(id)
+     const imported=mode==='atmosphere'&&atmosphereAssets(db,id).draft!==null
+     if((imported||body.expectedRevision!==undefined)&&body.expectedRevision!==before?.projection_revision){
+      db.exec('ROLLBACK');return res.code(409).send()
+     }
+     const updated=db.prepare(`UPDATE scenes SET published=${column},published_mode=?,black=0,projection_revision=?
+       WHERE campaign=? AND mode=? AND ${column}=? AND ${column}<>''`).run(mode,nextRevision,id,mode,body.title.trim())
      if(!updated.changes||!(mode==='map'?publishMap(db,id,body.asset):publishAtmosphere(db,id,body.asset))){db.exec('ROLLBACK');return res.code(409).send()}
      const replacedHandout=db.prepare('DELETE FROM display_handouts WHERE campaign=?').run(id).changes
      if(mode==='map'&&(replacedHandout||before?.black||before?.published_mode!=='map'))db.prepare('UPDATE map_layers SET revision=? WHERE campaign=? AND live IS NOT NULL').run(randomUUID(),id)
@@ -106,7 +111,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
     }catch(error){db.exec('ROLLBACK');throw error}
     break
    }
-   case 'black':db.prepare('UPDATE scenes SET black=1 WHERE campaign=?').run(id);break
+   case 'black':db.prepare('UPDATE scenes SET black=1,projection_revision=? WHERE campaign=?').run(nextRevision,id);break
    case 'grid':
     if(mode!=='map')return res.code(400).send()
     if(!Number.isInteger(body.grid)||body.grid<8||body.grid>240)return res.code(400).send()
@@ -124,6 +129,7 @@ export function projection(app:FastifyInstance,db:DatabaseSync){
    default:return res.code(400).send()
   }
   send(id)
+  if(body.action==='publish'||body.action==='black'||body.action==='handout')res.header('X-Projection-Revision',nextRevision)
   return res.code(204).send()
  })
  app.post<{Body:{code:string}}>('/api/display/join',(req,res)=>{

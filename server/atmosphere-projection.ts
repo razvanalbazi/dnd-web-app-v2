@@ -11,6 +11,7 @@ export function migrateAtmosphereProjection(db:DatabaseSync){
   db.exec('BEGIN IMMEDIATE')
   try{
     if(db.prepare('PRAGMA user_version').get()?.user_version===SCENE_MEDIA_SCHEMA_VERSION)db.exec(`
+      ALTER TABLE scenes ADD COLUMN projection_revision TEXT NOT NULL DEFAULT 'initial';
       CREATE TABLE atmosphere_projection(
         campaign TEXT PRIMARY KEY REFERENCES campaigns(id), draft_source TEXT, live_source TEXT, revision TEXT,
         FOREIGN KEY(campaign,draft_source) REFERENCES scene_import_sources(campaign,source_id),
@@ -30,7 +31,7 @@ export function prepareAtmosphere(db:DatabaseSync,campaign:string,source:string)
   const scene=JSON.parse(String(row.content)) as SceneTemplate
   db.exec('BEGIN IMMEDIATE')
   try{
-    db.prepare("UPDATE scenes SET mode='atmosphere',atmosphere=? WHERE campaign=?").run(scene.title.trim(),campaign)
+    db.prepare("UPDATE scenes SET mode='atmosphere',atmosphere=?,projection_revision=? WHERE campaign=?").run(scene.title.trim(),randomUUID(),campaign)
     db.prepare(`INSERT INTO atmosphere_projection(campaign,draft_source) VALUES(?,?)
       ON CONFLICT(campaign) DO UPDATE SET draft_source=excluded.draft_source`).run(campaign,source)
     db.exec('COMMIT')
