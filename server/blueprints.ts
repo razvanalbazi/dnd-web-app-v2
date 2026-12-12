@@ -26,14 +26,25 @@ function migrate(db:DatabaseSync){
   }catch(e){db.exec('ROLLBACK');throw e}
 }
 
-function materialize(db:DatabaseSync,name:string,request:string,plan:Blueprint|BlueprintV2){
+export function migrateArchiveReceipts(db:DatabaseSync){
+  if(db.prepare('PRAGMA user_version').get()?.user_version!==26)return
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    if(db.prepare('PRAGMA user_version').get()?.user_version===26)db.exec(`
+      ALTER TABLE campaign_blueprints ADD COLUMN source_digest TEXT;
+      PRAGMA user_version=27;`)
+    db.exec('COMMIT')
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
+
+export function materialize(db:DatabaseSync,name:string,request:string,plan:Blueprint|BlueprintV2,sourceDigest:string|null=null){
   const manifest=JSON.stringify(plan)
   db.exec('BEGIN IMMEDIATE')
   try{
-    const prior=db.prepare('SELECT campaign,name,manifest FROM campaign_blueprints WHERE request=?').get(request)
+    const prior=db.prepare('SELECT campaign,name,manifest,source_digest FROM campaign_blueprints WHERE request=?').get(request)
     if(prior){
       db.exec('COMMIT')
-      return prior.name===name && prior.manifest===manifest?String(prior.campaign):null
+      return prior.name===name && prior.manifest===manifest && prior.source_digest===sourceDigest?String(prior.campaign):null
     }
     const campaign=randomUUID()
     db.prepare('INSERT INTO campaigns(id,name) VALUES(?,?)').run(campaign,name)
@@ -54,7 +65,7 @@ function materialize(db:DatabaseSync,name:string,request:string,plan:Blueprint|B
     const recipe=db.prepare(`INSERT INTO shop_services(id,campaign,kind,input,quantity,output,price)
       VALUES(?,?,'craft',?,?,?,?)`)
     for(const r of plan.recipes)recipe.run(randomUUID(),campaign,ids.get(r.input)!,r.quantity,ids.get(r.output)!,r.fee)
-    db.prepare('INSERT INTO campaign_blueprints(campaign,request,name,manifest) VALUES(?,?,?,?)').run(campaign,request,name,manifest)
+    db.prepare('INSERT INTO campaign_blueprints(campaign,request,name,manifest,source_digest) VALUES(?,?,?,?,?)').run(campaign,request,name,manifest,sourceDigest)
     db.exec('COMMIT')
     return campaign
   }catch(e){db.exec('ROLLBACK');throw e}

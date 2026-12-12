@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto'
 import {crc32,inflateRawSync} from 'node:zlib'
 import type {FastifyInstance} from 'fastify'
+import type {DatabaseSync} from 'node:sqlite'
+import {materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
 import {MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
@@ -87,7 +89,7 @@ function record(value:unknown,keys:string[]):value is Record<string,unknown>{
     Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))
 }
 
-export function previewCampaignArchive(zip:Buffer):CampaignArchivePreview{
+function readCampaignArchive(zip:Buffer){
   const contents=readZip(zip)
   const manifest=contents.get('manifest.json')!,data=contents.get('blueprint.json')!
   let m:unknown
@@ -103,17 +105,47 @@ export function previewCampaignArchive(zip:Buffer):CampaignArchivePreview{
   requireValid(createHash('sha256').update(data).digest('hex')===file.sha256,'SHA-256 von blueprint.json stimmt nicht.')
   try{
     const blueprint=parseAnyBlueprint(utf8.decode(data))
-    return {archiveVersion:1,blueprintVersion:blueprint.version,items:blueprint.items.length,recipes:blueprint.recipes.length}
+    return blueprint
   }catch{throw new InvalidArchive('Bauplanschema oder Gegenstandsreferenzen sind ungültig.')}
 }
 
-export function campaignArchives(app:FastifyInstance){
+const digest=(zip:Buffer)=>createHash('sha256').update(zip).digest('hex')
+const requestIdPattern=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
+export function campaignArchives(app:FastifyInstance,db:DatabaseSync){
   app.register(async scoped=>{
     scoped.addContentTypeParser(archiveType,{parseAs:'buffer',bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(_req,body,done)=>done(null,body))
     scoped.post<{Body:Buffer}>('/api/dm/campaign-archives/preview',{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
       if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body))return res.code(415).send({error:'ZIP als application/zip senden.'})
-      try{return previewCampaignArchive(req.body)}
+      try{
+        const blueprint=readCampaignArchive(req.body)
+        const preview:CampaignArchivePreview={archiveVersion:1,sha256:digest(req.body),
+          blueprintVersion:blueprint.version,items:blueprint.items.length,recipes:blueprint.recipes.length}
+        return preview
+      }
       catch(error){
+        if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+        throw error
+      }
+    })
+    scoped.post<{Body:Buffer}>('/api/dm/campaign-archives/import',{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
+      if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
+        return res.code(415).send({error:'ZIP als application/zip senden.'})
+      }
+      const provided=req.headers['x-archive-sha256'],ticket=req.headers['x-import-request'],encodedName=req.headers['x-campaign-name']
+      if(typeof provided!=='string'||typeof ticket!=='string'||!requestIdPattern.test(ticket)||typeof encodedName!=='string'){
+        return res.code(400).send({error:'Importbestätigung ungültig.'})
+      }
+      let name:string
+      try{name=decodeURIComponent(encodedName).trim()}
+      catch{return res.code(400).send({error:'Kampagnenname ungültig.'})}
+      if(!name||name.length>100||/[\p{Cc}\p{Cf}]/u.test(name))return res.code(400).send({error:'Kampagnenname ungültig.'})
+      if(provided!==digest(req.body))return res.code(409).send({error:'Das ZIP stimmt nicht mehr mit der Vorschau überein.'})
+      try{
+        const plan=readCampaignArchive(req.body)
+        if(plan.version!==2)return res.code(400).send({error:'Die ZIP-Übernahme benötigt einen Bauplan V2 mit stabilen Gegenstands-IDs.'})
+        const id=materialize(db,name,ticket,plan,provided)
+        return id?{id}:res.code(409).send({error:'Diese Importbestätigung wurde bereits für eine andere Kampagne oder Vorlage verwendet.'})
+      }catch(error){
         if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
         throw error
       }

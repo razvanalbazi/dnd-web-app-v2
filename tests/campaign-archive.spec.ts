@@ -1,5 +1,5 @@
 import {expect,test} from '@playwright/test'
-import {createHash} from 'node:crypto'
+import {createHash,randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {crc32,deflateRawSync} from 'node:zlib'
@@ -115,4 +115,76 @@ test('ZIP-Validator lehnt Struktur-, Integritäts-, Schema- und Verweisfehler ab
   }
   const oversized=await request.post('/api/dm/campaign-archives/preview',{headers,data:Buffer.alloc(MAX_CAMPAIGN_ARCHIVE_BYTES+1)})
   expect(oversized.status()).toBe(413)
+})
+
+test('ZIP-Bestätigung bindet die Vorschau und bucht bei verlorener Antwort genau einmal',async({page,browser})=>{
+  await page.goto('/')
+  await page.getByRole('link',{name:/DM Studio/}).click()
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden'}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin
+  const endpoint=origin+'/api/dm/campaign-archives/import'
+  const get=async(path:string)=>(await(await page.request.get(origin+path)).json())
+  const archive=zip(members())
+  const changed=zip(members().map((entry,i)=>i?{...entry,deflate:false}:entry))
+  const hash=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
+  const title='Bestätigte Archivprobe'
+  const before=await get('/api/dm/campaigns')
+  const upload=page.getByRole('region',{name:'ZIP-Vorprüfung'})
+  await upload.getByLabel('Kampagnenpaket ZIP').setInputFiles({name:'synthetisch.zip',mimeType:'application/zip',buffer:archive})
+  await upload.getByRole('button',{name:'ZIP prüfen',exact:true}).click()
+  await expect(upload.getByRole('status')).toContainText('Bauplan V2')
+  expect(await get('/api/dm/campaigns')).toEqual(before)
+  const headers={origin,'content-type':'application/zip','x-archive-sha256':hash(archive),'x-import-request':randomUUID(),'x-campaign-name':encodeURIComponent(title)}
+  expect((await page.request.post(endpoint,{headers,data:changed})).status()).toBe(409)
+  expect(await get('/api/dm/campaigns')).toEqual(before)
+  let contextHeaders:Record<string,string>|undefined,firstId:string|undefined
+  await page.route(endpoint,async route=>{
+    if(contextHeaders){await route.continue();return}
+    contextHeaders=route.request().headers()
+    const receipt=await route.fetch()
+    firstId=(await receipt.json()).id
+    await route.abort()
+  })
+  await upload.getByLabel('Kampagnenname für ZIP').fill(title)
+  await upload.getByRole('button',{name:'ZIP-Übernahme bestätigen',exact:true}).click()
+  await expect(upload.getByRole('alert')).toHaveText('Bestätigung fehlt. Dieselbe Übernahme erneut senden.')
+  await expect(upload.getByLabel('Kampagnenpaket ZIP')).toBeDisabled()
+  await upload.getByRole('button',{name:'Dieselbe Übernahme erneut senden',exact:true}).click()
+  await expect(upload.getByRole('status').filter({hasText:'Kampagne gespeichert.'})).toBeVisible()
+  const rows=(await get('/api/dm/campaigns')).filter((row:{name:string})=>row.name===title)
+  expect(rows).toEqual([{id:firstId,name:title}])
+  const prefix='/api/dm/campaigns/'+firstId
+  const items=(await get(prefix+'/items')).items
+  expect(items).toEqual(expect.arrayContaining(blueprint.items.map(i=>expect.objectContaining({blueprintId:i.id,name:i.name,value:i.value,rarity:i.rarity}))))
+  expect(items).toHaveLength(2)
+  expect((await get(prefix+'/shop')).recipes).toMatchObject([{inputName:'Rohstein',outputName:'Synthetischer Probestab'}])
+  await page.getByLabel('Gegenstand vergeben').selectOption({label:'Synthetischer Probestab'})
+  await page.getByLabel('Details zu Synthetischer Probestab').click()
+  await expect(page.getByText('6 Gold',{exact:true})).toBeVisible()
+  const replayHeaders={...headers,'x-import-request':contextHeaders!['x-import-request']}
+  expect(await(await page.request.post(endpoint,{headers:replayHeaders,data:archive})).json()).toEqual({id:firstId})
+  expect((await page.request.post(endpoint,{headers:{...replayHeaders,'x-archive-sha256':hash(changed)},data:changed})).status()).toBe(409)
+  expect((await page.request.post(endpoint,{headers:{...replayHeaders,'x-campaign-name':'Falscher%20Replay'},data:archive})).status()).toBe(409)
+  expect((await get(prefix+'/items')).items).toEqual(items)
+  const player=await browser.newPage({viewport:{width:390,height:844}}),display=await browser.newPage()
+  const post=(path:string,data:object)=>page.request.post(origin+path,{headers:{origin},data})
+  try{
+    expect((await post(prefix+'/characters',{name:'Archivgast',hp:9})).status()).toBe(204)
+    const {code}=await(await post(prefix+'/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers:{origin},data:{code,name:'Archivgast'}})).status()).toBe(204)
+    const table=await get(prefix)
+    expect((await post(prefix+'/members/'+table.members[0].id,{character:table.characters[0].id})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect(player.getByRole('heading',{name:'Archivgast',exact:true})).toBeVisible()
+    expect((await(await player.request.get(origin+'/api/player')).json()).inventory).toEqual([])
+    await page.getByRole('button',{name:'Beamer verbinden'}).click()
+    await display.goto(await page.getByLabel('Beamerlink').inputValue())
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    for(const role of [player,display]){
+      expect((await role.request.post(endpoint,{headers:replayHeaders,data:archive})).status()).toBe(401)
+      expect((await role.request.get(origin+prefix+'/items')).status()).toBe(401)
+    }
+  }finally{await Promise.all([player.close(),display.close()])}
 })
