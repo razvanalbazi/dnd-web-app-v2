@@ -1,3 +1,4 @@
+import {ArchiveBatch} from './archive-batches.tsx'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 
 import type {AssignedClassReference,ClassReferencePair,GearReference} from '../shared/blueprint-class.ts'
@@ -124,6 +125,7 @@ export function ClassProfiles({base,heroes,refresh}:{base:string,heroes:Hero[],r
   await action.submit(base+'/class-profiles',{name:String(data.get('name')),specialization:String(data.get('specialization')),features},async()=>{await load();form.reset()})
  }
  return <div><h4>Klassenprofile</h4>
+  <ArchiveBatch base={base} mode="classes" onImported={()=>load().catch(()=>setError('Vorlagen konnten nicht geladen werden.'))}/>
   <form className="dm-editor" onSubmit={create}>
    <label>Klassenname<input name="name" required maxLength={80}/></label>
    <label>Spezialisierung<input name="specialization" maxLength={80}/></label>

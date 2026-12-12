@@ -1,4 +1,4 @@
-import {ItemBatch} from './item-batches.tsx'
+import {ArchiveBatch} from './archive-batches.tsx'
 import {attributes} from '../shared/sheet.ts'
 import type {EquipmentProfile} from '../shared/equipment.ts'
 import {ItemCard,hasItemDetails,type ItemTraits} from './item-card.tsx'
@@ -281,7 +281,7 @@ function ItemArtwork({campaign}:{campaign:string}){
   },[base,revision])
   const image=images.find(row=>row.item===selected)??images[0]
   return <>
-    <ItemBatch campaign={campaign} artwork onImported={()=>reload(value=>value+1)}/>
+    <ArchiveBatch base={'/api/dm/campaigns/'+encodeURIComponent(campaign)} mode="artwork" onImported={()=>reload(value=>value+1)}/>
     {error&&<p role="alert">{error}</p>}
     {image&&<section aria-label="Private Bildvorschau" className="inventory-form">
       <label>Gegenstandsbild anzeigen<select value={image.item} onChange={event=>setSelected(event.currentTarget.value)}>
@@ -319,7 +319,7 @@ function CampaignInventory({id,characters}:{id:string,characters:Character[]}){
 
   return <section id="dm-inventory" className="dm-admin-section" aria-label="Gegenstandsbibliothek">
     <h3>Gegenstandsbibliothek</h3>
-    <ItemBatch campaign={id} onImported={()=>setAttempt(a=>a+1)}/>
+    <ArchiveBatch base={'/api/dm/campaigns/'+encodeURIComponent(id)} mode="items" onImported={()=>setAttempt(a=>a+1)}/>
     <ItemArtwork campaign={id}/>
     {error&&<div role="alert">{error} <button type="button" onClick={()=>setAttempt(a=>a+1)}>Bibliothek erneut laden</button></div>}
     <div className="inventory-workbench">

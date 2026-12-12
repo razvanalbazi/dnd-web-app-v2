@@ -72,8 +72,8 @@ export function migrateClassReferences(db:DatabaseSync){
   })
 }
 
-export function insertClassReferences(db:DatabaseSync,campaign:string,classes:ClassReference[],specializations:SpecializationReference[]){
-  const byId=new Map(classes.map(c=>[c.id,c]))
+export function insertClassReferences(db:DatabaseSync,campaign:string,classes:ClassReference[],specializations:SpecializationReference[],knownClasses=classes){
+  const byId=new Map(knownClasses.map(c=>[c.id,c]))
   const insertClass=db.prepare('INSERT INTO blueprint_class_sources(campaign,source_id,content) VALUES(?,?,?)')
   const insertSpec=db.prepare('INSERT INTO blueprint_specialization_sources(campaign,source_id,class_source,profile,content) VALUES(?,?,?,?,?)')
   const insertProfile=db.prepare('INSERT INTO class_profiles(id,campaign,request,name,specialization) VALUES(?,?,?,?,?)')

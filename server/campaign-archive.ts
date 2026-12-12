@@ -1,3 +1,4 @@
+import {classBatch,InvalidClassBatch} from './class-batches.ts'
 import {itemArtworkBatch,type ItemArtwork} from './item-artwork.ts'
 import {applyItemBatch,previewItemBatch} from './item-batches.ts'
 import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto'
@@ -11,7 +12,7 @@ import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
 import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES,MAX_ITEM_ARTWORK_FILES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
-const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES],['portrait.png',maxPortraitBytes]])
+const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES],['classes.json',MAX_BLUEPRINT_V2_BYTES],['portrait.png',maxPortraitBytes]])
 const archiveType='application/zip'
 const directorySignature=0x02014b50
 const headerSignature=0x04034b50
@@ -25,10 +26,10 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-type ArchiveContents='blueprint.json'|'portrait.png'|'item-artwork'
+type ArchiveContents='classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'
 const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.png$/
 function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
-  const budget=filename==='blueprint.json'?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
+  const budget=filename==='blueprint.json'||filename==='classes.json'?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
   requireValid(zip.length>=22&&zip.length<=budget)
   const end=zip.length-22
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
@@ -102,14 +103,14 @@ function record(value:unknown,keys:string[]):value is Record<string,unknown>{
     Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))
 }
 
-function readPackage(zip:Buffer,filename:'blueprint.json'|'portrait.png',formatVersion:1|2){
+function readPackage(zip:Buffer,filename:'blueprint.json'|'portrait.png'|'classes.json',formatVersion:1|2,format='spieltisch-campaign'){
   const contents=readZip(zip,filename)
   const manifest=contents.get('manifest.json')!,data=contents.get(filename)!
   let m:unknown
   try{m=parseUniqueJson(utf8.decode(manifest))}
   catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
   requireValid(record(m,formatVersion===2?['format','version','files','media']:['format','version','files'])&&
-    m.format==='spieltisch-campaign'&&m.version===formatVersion,'Manifestversion und Dateien passen nicht zusammen.')
+    m.format===format&&m.version===formatVersion,'Manifestversion und Dateien passen nicht zusammen.')
   requireValid(record(m.files,[filename]),'Das Manifest muss alle Paketdateien auflisten.')
   const file=m.files[filename]
   requireValid(record(file,['bytes','sha256'])&&Number.isSafeInteger(file.bytes)&&file.bytes===data.length&&
@@ -267,6 +268,33 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
         }catch(error){
           if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
+          throw error
+        }
+      })
+    }
+    for(const confirm of [false,true]){
+      const path='/api/dm/campaigns/:campaign/class-archives/'+(confirm?'import':'preview')
+      scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
+        if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
+          return res.code(415).send({error:'ZIP als application/zip senden.'})
+        }
+        const {campaign}=req.params
+        const scope=campaign+':class-batch:'+digest(req.body),session=sessionId(req.headers.cookie)
+        if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
+          return res.code(409).send({error:'Den Klassenstapel erneut für diese Kampagne vorprüfen.'})
+        }
+        try{
+          const {data}=readPackage(req.body,'classes.json',1,'spieltisch-class-library')
+          let content:unknown
+          try{content=parseUniqueJson(utf8.decode(data))}
+          catch{throw new InvalidArchive('Die Klassenbibliothek ist kein gültiges UTF-8-JSON.')}
+          requireValid(record(content,['version','classes','specializations'])&&content.version===1,'Unbekannte Version der Klassenbibliothek.')
+          const result=classBatch(db,campaign,content.classes,content.specializations,confirm)
+          if(!result)return res.code(404).send({error:'Kampagne nicht gefunden.'})
+          if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Abweichende Klassen oder Spezialisierungen. Es wurde nichts übernommen.'})
+          return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}
+        }catch(error){
+          if(error instanceof InvalidArchive||error instanceof InvalidClassBatch)return res.code(400).send({error:error.message})
           throw error
         }
       })

@@ -773,3 +773,58 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
     expect((await display.request.get(url)).status()).toBe(401)
   }finally{await Promise.all([guest.close(),display.close()])}
 })
+
+test('Ein Klassenstapel ergänzt acht Klassen und 16 Pfade ohne Kampagnenwechsel oder Überschreiben',async({page})=>{
+  const classes=Array.from({length:8},(_,index)=>({
+    id:'Klassenquelle-'+index,name:'Werkklasse '+index,origin:'Test',startingLevel:1,
+    attribute:{name:'Weisheit',primary:1,secondary:1},starting:{context:'Mit Startausrüstung',values:[{key:'LP',value:9}]},
+    loadout:{gold:3,page:1,equipment:[],inventory:[]},abilities:[],progression:[],
+    source:{document:'Testheft',pages:[{page:1,text:'Synthetischer DM-Regeltext'}]}
+  }))
+  const specializations=classes.flatMap(klass=>[1,2].map(n=>({
+    id:klass.id+'-Pfad-'+n,classId:klass.id,name:'Pfad '+n,availableAtLevel:n,sourcePages:[1],execution:'Manuell',rules:[]
+  })))
+  const classZip=(sources:unknown[])=>{
+    const data=Buffer.from(JSON.stringify({version:1,classes:sources,specializations}))
+    const manifest={format:'spieltisch-class-library',version:1,files:{'classes.json':{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}}}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:'classes.json',bytes:data,deflate:true}])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin}
+  const create=(name:string)=>page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})
+  const name='Kampagne für Klassenstapel'
+  const {id}=await (await create(name)).json()
+  const {id:other}=await (await create('Getrennte Kampagne für Klassenstapel')).json()
+  const base=origin+'/api/dm/campaigns/'+id,otherBase=origin+'/api/dm/campaigns/'+other
+  const profiles=async(url=base)=>(await (await page.request.get(url+'/class-profiles')).json()).profiles
+  const postZip=(suffix:string,body:Buffer,ticket='',url=base)=>page.request.post(url+'/class-archives/'+suffix,{
+    headers:{...headers,'content-type':'application/zip','x-archive-ticket':ticket},data:body
+  })
+  const archive=classZip(classes)
+  expect((await postZip('import',archive)).status()).toBe(409)
+  const {ticket}=await (await postZip('preview',archive)).json()
+  expect((await postZip('import',archive,ticket,otherBase)).status()).toBe(409)
+  const missing={...classes[0],loadout:{...classes[0].loadout,equipment:[{kind:'blueprint',itemId:'fehlende-Vorlage'}]}}
+  expect((await postZip('preview',classZip([missing,...classes.slice(1)]))).status()).toBe(400)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  const panel=page.getByRole('region',{name:'Klassenstapel'})
+  await panel.getByLabel('Klassenpaket ZIP').setInputFiles({name:'klassen.zip',mimeType:'application/zip',buffer:archive})
+  await panel.getByRole('button',{name:'Klassenstapel prüfen'}).click()
+  await expect(panel.getByText('24 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  expect(await profiles()).toEqual([])
+  await panel.getByRole('button',{name:'Klassenstapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toHaveText('24 Klassen und Pfade übernommen · 0 unverändert.')
+  await expect(page.getByRole('region',{name:'Importierte Klassenbibliothek'})).toBeVisible()
+  const loaded=await profiles()
+  expect(loaded).toHaveLength(16)
+  expect(new Set(loaded.map((profile:{name:string})=>profile.name)).size).toBe(8)
+  expect(await (await postZip('import',archive,ticket)).json()).toEqual({added:0,unchanged:24,conflicts:[]})
+  const changed=classZip([{...classes[0],name:'Abweichender Name'},...classes.slice(1)])
+  expect(await (await postZip('preview',changed)).json()).toEqual({added:0,unchanged:23,conflicts:[classes[0].id]})
+  expect(await profiles()).toEqual(loaded)
+  expect(await profiles(otherBase)).toEqual([])
+})
