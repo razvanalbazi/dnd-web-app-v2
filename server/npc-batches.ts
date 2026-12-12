@@ -10,10 +10,11 @@ export function migrateNpcLibrary(db:DatabaseSync){
   db.exec('BEGIN IMMEDIATE')
   try{
     if(db.prepare('PRAGMA user_version').get()?.user_version===PORTRAIT_LIBRARY_SCHEMA_VERSION)db.exec(`
+      CREATE UNIQUE INDEX npcs_campaign_id ON npcs(campaign,id);
       CREATE TABLE npc_import_sources(
         campaign TEXT NOT NULL REFERENCES campaigns(id), source_id TEXT NOT NULL,
-        npc TEXT UNIQUE NOT NULL REFERENCES npcs(id), content TEXT NOT NULL CHECK(json_valid(content)),
-        PRIMARY KEY(campaign,source_id)
+        npc TEXT UNIQUE NOT NULL, content TEXT NOT NULL CHECK(json_valid(content)),
+        PRIMARY KEY(campaign,source_id), FOREIGN KEY(campaign,npc) REFERENCES npcs(campaign,id)
       );
       PRAGMA user_version=${NPC_LIBRARY_SCHEMA_VERSION};`)
     db.exec('COMMIT')

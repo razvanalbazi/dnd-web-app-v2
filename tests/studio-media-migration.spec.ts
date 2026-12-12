@@ -51,6 +51,9 @@ test('Gemeinsamer Start übernimmt Schema 30 und ergänzt Medien in einem besteh
     const verify=new DatabaseSync(databasePath,{readOnly:true})
     try{
       expect(verify.prepare('PRAGMA user_version').get()?.user_version).toBe(36)
+      const npcKey=verify.prepare('PRAGMA foreign_key_list(npc_import_sources)').all().filter(row=>row.table==='npcs')
+      expect(npcKey.map(row=>[row.from,row.to])).toEqual([['campaign','campaign'],['npc','id']])
+      expect(new Set(npcKey.map(row=>row.id)).size).toBe(1)
       expect(verify.prepare('SELECT count(*) AS total FROM blueprint_class_sources').get()?.total).toBe(1)
       expect(verify.prepare('SELECT count(*) AS total FROM dm_credential').get()?.total).toBe(1)
     }finally{verify.close()}

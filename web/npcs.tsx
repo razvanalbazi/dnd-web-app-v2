@@ -36,6 +36,7 @@ function NpcSource({source}:{source:NpcReference}){
       {source.availability&&<div><dt>Verfügbarkeit</dt><dd>{source.availability}</dd></div>}
       {source.appearance&&<div><dt>Erscheinung</dt><dd>{source.appearance}</dd></div>}
     </dl>
+    {source.description&&<><h5>Originalbeschreibung</h5><p className="item-rule-text">{source.description}</p></>}
     {source.dialogue&&<p className="item-rule-text">{source.dialogue}</p>}
     {source.topics.length>0&&<><h5>Gesprächsthemen</h5><ul>{source.topics.map((line,index)=><li key={index}>{line}</li>)}</ul></>}
     {source.notes.length>0&&<><h5>Spielleitungsnotizen</h5><ul>{source.notes.map((line,index)=><li key={index}>{line}</li>)}</ul></>}
