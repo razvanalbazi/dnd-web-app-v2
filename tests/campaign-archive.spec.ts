@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import {artworkWebp} from '../server/webp.ts'
 import {pngChunk} from '../server/png.ts'
 import {expect,test} from '@playwright/test'
 import {createHash,randomUUID} from 'node:crypto'
@@ -707,6 +708,7 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
   }
   const image=png(4,4)
   const webp=await sharp({create:{width:4,height:3,channels:4,background:{r:35,g:100,b:120,alpha:0.5}}}).webp().toBuffer()
+  await expect(artworkWebp(webp,64,1)).rejects.toThrow()
   const nativeMedia=(raw:Buffer,file:string,replaceSha256?:string)=>{
     const entries=[{id:replaceSha256?'Bild-0':'Nativer-WebP-Quelltest',itemId:replaceSha256?'Stapel-1':'Stapel-33',
       file,bytes:raw.length,sha256:createHash('sha256').update(raw).digest('hex'),...(replaceSha256?{replaceSha256}:{})}]
@@ -790,8 +792,17 @@ test('Ein Bildstapel wird für vorhandene Gegenstände bestätigt und nur im DM-
   const replacement=nativeMedia(webp,'images/nativ.webp',createHash('sha256').update(image).digest('hex'))
   const replacementPreview=await (await postZip(endpoint+'/preview',replacement)).json()
   expect(replacementPreview).toMatchObject({added:0,unchanged:0,replaced:1,conflicts:[]})
-  expect(await (await postZip(endpoint+'/import',replacement,replacementPreview.ticket)).json())
-    .toEqual({added:0,unchanged:0,replaced:1,conflicts:[]})
+  await select.selectOption({label:'Mustergegenstand 1'})
+  const selectedPicture=page.getByRole('img',{name:'Bild zu Mustergegenstand 1'})
+  await expect.poll(()=>selectedPicture.evaluate((node:HTMLImageElement)=>node.naturalHeight)).toBe(4)
+  const previousUrl=await selectedPicture.getAttribute('src')
+  await panel.getByLabel('Bildpaket ZIP').setInputFiles({name:'ersetzung.zip',mimeType:'application/zip',buffer:replacement})
+  await panel.getByRole('button',{name:'Bilder prüfen'}).click()
+  await expect(panel.getByText('0 neu · 0 unverändert · 0 Konflikte · 1 ersetzen')).toBeVisible()
+  await panel.getByRole('button',{name:'Bilder übernehmen'}).click()
+  await expect(panel.getByRole('status')).toContainText('1 ersetzt.')
+  await expect(selectedPicture).not.toHaveAttribute('src',previousUrl!)
+  await expect.poll(()=>selectedPicture.evaluate((node:HTMLImageElement)=>node.naturalHeight)).toBe(3)
   expect(await (await postZip(endpoint+'/import',replacement,replacementPreview.ticket)).json())
     .toEqual({added:0,unchanged:1,conflicts:[]})
   const guest=await browser.newPage(),display=await browser.newPage()

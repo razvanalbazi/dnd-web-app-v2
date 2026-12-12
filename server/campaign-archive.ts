@@ -162,13 +162,14 @@ async function readItemArtwork(zip:Buffer):Promise<ItemArtwork[]>{
     entries.push({id:entry.id,itemId:entry.itemId,sha256:entry.sha256,data,mime,...(replaceSha256?{replaceSha256}:{})})
   }
   let remainingPixels=8_388_608
+  const deadline=Date.now()+12_000
   const images:ItemArtwork[]=[]
   for(const {data,...entry} of entries){
     try{
-      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels):portraitPng(data,remainingPixels)
+      const image=entry.mime==='image/webp'?await artworkWebp(data,remainingPixels,deadline-Date.now()):portraitPng(data,remainingPixels)
       remainingPixels-=image.width*image.height
       images.push({...entry,...image})
-    }catch{throw new InvalidArchive('Nicht unterstütztes PNG/WebP oder Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
+    }catch{throw new InvalidArchive('Nicht unterstütztes PNG/WebP oder Zeit-/Bildbudget überschritten. Erlaubt sind statische Bilder, einzeln bis 2.097.152 und zusammen bis 8.388.608 Pixel.')}
   }
   return images
 }

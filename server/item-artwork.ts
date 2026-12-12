@@ -70,7 +70,7 @@ export function itemArtworkRoutes(app:FastifyInstance,db:DatabaseSync){
   const base='/api/dm/campaigns/:campaign/item-artwork'
   app.get<{Params:{campaign:string}}>(base,req=>({
     images:db.prepare([
-      'SELECT a.item,i.name FROM item_artwork a JOIN items i ON i.campaign=a.campaign AND i.id=a.item',
+      'SELECT a.item,i.name,a.source_hash AS revision FROM item_artwork a JOIN items i ON i.campaign=a.campaign AND i.id=a.item',
       'WHERE a.campaign=? ORDER BY i.name,a.item'
     ].join(' ')).all(req.params.campaign)
   }))

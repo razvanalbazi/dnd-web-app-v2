@@ -1,10 +1,11 @@
-import sharp from 'sharp'
+import {execFile} from 'node:child_process'
+import {fileURLToPath} from 'node:url'
 import {maxPortraitBytes} from './png.ts'
 
 const imageChunks=new Set(['VP8 ','VP8L'])
 const allowedChunks=new Set(['VP8X','ICCP','ALPH',...imageChunks])
 
-export async function artworkWebp(input:Buffer,maxPixels:number){
+export async function artworkWebp(input:Buffer,maxPixels:number,remainingMs:number){
   const invalid=()=>{throw Error('Ungültiges oder nicht unterstütztes WebP.')}
   if(input.length<25||input.length>maxPortraitBytes||input.toString('latin1',0,4)!=='RIFF'||
     input.readUInt32LE(4)!==input.length-8||input.toString('latin1',8,12)!=='WEBP')return invalid()
@@ -26,11 +27,18 @@ export async function artworkWebp(input:Buffer,maxPixels:number){
   if(!hasImage||offset!==input.length)return invalid()
   const limitInputPixels=Math.min(2_097_152,maxPixels)
   if(limitInputPixels<1)return invalid()
-  const read=sharp(input,{failOn:'warning',limitInputPixels})
-  const meta=await read.metadata()
-  if(meta.format!=='webp'||(meta.pages??1)!==1||!meta.width||!meta.height||meta.width>2048||meta.height>2048||
-    meta.width*meta.height>limitInputPixels)return invalid()
-  const {info}=await read.raw().toBuffer({resolveWithObject:true})
-  if(info.width!==meta.width||info.height!==meta.height)return invalid()
-  return {body:input,width:meta.width,height:meta.height}
+  if(remainingMs<=0)return invalid()
+  const dimensions=await new Promise<{width:number,height:number}>((resolve,reject)=>{
+    const processFile=fileURLToPath(new URL('./webp-decoder.ts',import.meta.url))
+    const child=execFile(process.execPath,[processFile,String(limitInputPixels)],{
+      timeout:Math.min(2500,remainingMs),killSignal:'SIGKILL',maxBuffer:4096
+    },(error,stdout)=>{
+      if(error){reject(error);return}
+      try{resolve(JSON.parse(stdout))}
+      catch(parseError){reject(parseError)}
+    })
+    child.stdin!.on('error',()=>child.kill('SIGKILL'))
+    child.stdin!.end(input)
+  })
+  return {body:input,...dimensions}
 }

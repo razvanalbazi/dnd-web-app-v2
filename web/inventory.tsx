@@ -264,7 +264,7 @@ function PartyTreasury({id,items,version,reload}:{id:string,items:Item[],version
 }
 
 function ItemArtwork({campaign}:{campaign:string}){
-  const [images,setImages]=useState<{item:string,name:string}[]>([]),[selected,setSelected]=useState('')
+  const [images,setImages]=useState<{item:string,name:string,revision:string}[]>([]),[selected,setSelected]=useState('')
   const [revision,reload]=useState(0),[error,setError]=useState('')
   const base='/api/dm/campaigns/'+encodeURIComponent(campaign)+'/item-artwork'
   useEffect(()=>{
@@ -287,7 +287,7 @@ function ItemArtwork({campaign}:{campaign:string}){
       <label>Gegenstandsbild anzeigen<select value={image.item} onChange={event=>setSelected(event.currentTarget.value)}>
         {images.map(row=><option key={row.item} value={row.item}>{row.name}</option>)}
       </select></label>
-      <img className="item-artwork-preview" src={base+'/'+encodeURIComponent(image.item)} alt={'Bild zu '+image.name}/>
+      <img className="item-artwork-preview" src={base+'/'+encodeURIComponent(image.item)+'?v='+encodeURIComponent(image.revision)} alt={'Bild zu '+image.name}/>
     </section>}
   </>
 }
