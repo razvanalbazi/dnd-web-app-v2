@@ -48,3 +48,11 @@
 .item-rule-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .imported-portrait { width: clamp(6rem, 14vw, 10rem); height: auto; border-radius: .45rem; }
+
+
+.dm-access { position: relative; }
+.dm-access > summary { cursor: pointer; color: var(--gold); font-size: .88rem; padding: .6rem 0; }
+.dm-access-panel { position: absolute; z-index: 20; inset-inline-end: 0; inset-block-start: 100%; width: min(24rem, 84vw); max-height: 75dvh; overflow: auto; padding: 1rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--panel); box-shadow: 0 .4rem 1.4rem #0008; }
+.studio-bar .dm-access-panel form { display: grid; gap: .75rem; margin: 0; }
+.dm-access-panel label { display: grid; gap: .3rem; }
+.dm-access-panel li { margin-block: .4rem; overflow-wrap: anywhere; }

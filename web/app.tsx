@@ -39,8 +39,8 @@ function Studio() {
     } catch {setStatus('Verbindung fehlgeschlagen. Bitte erneut versuchen.')}
     finally {setBusy(false)}
   }
-  return <><header className="studio-bar"><a className="wordmark" href="/"><b aria-hidden="true">✧</b> Spieltisch</a><h1>DM Studio</h1>{area&&<form onSubmit={submit}><h2>{area}</h2><button className="quiet" disabled={busy}>Abmelden</button></form>}</header>
-  {area?<><DmAccess personal={personal===true} reload={load}/><Campaigns/></>:<section className="login-panel"><h2>Spielleitung</h2>
+  return <><header className="studio-bar"><a className="wordmark" href="/"><b aria-hidden="true">✧</b> Spieltisch</a><h1>DM Studio</h1>{area&&<form onSubmit={submit}><h2>{area}</h2><button className="quiet" disabled={busy}>Abmelden</button></form>}{area&&<DmAccess personal={personal===true} reload={load}/>}</header>
+  {area?<Campaigns/>:<section className="login-panel"><h2>Spielleitung</h2>
     {personal!==null&&<form onSubmit={submit}><label>{personal?'PIN oder Passwort':'DM-Zugangsschlüssel'}<input name="key" required type="password" autoComplete="current-password"/></label>
       <label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/>Auf diesem vertrauenswürdigen Gerät angemeldet bleiben</label>
       {remember&&<label>Gerätename<input name="device" maxLength={60} placeholder="Dieser Browser"/></label>}
