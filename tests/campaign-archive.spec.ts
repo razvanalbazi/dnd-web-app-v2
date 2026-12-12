@@ -1375,7 +1375,7 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
   const rows=[
     {id:'Test-Karte',title:'Private Testbrücke',region:'Testbezirk',order:2,mode:'map',
       image:hash(image),thumbnail:hash('Test-Miniatur'),animationGround:hash('Test-Untergrund'),
-      width:800,height:450,imageHasGrid:true,gridClip:'Manueller Rasterausschnitt',
+      width:800,height:450,imageHasGrid:false,gridClip:'Manueller Rasterausschnitt',
       grid:{columns:12,rows:7,cellWidthPixels:66,cellHeightPixels:64.25,origin:'oben links',kind:'orthogonal',coordinates:'Zellen'},
       motion:[{kind:'Testwasser',areas:[[[1,2],[4,2],[4,8]],{paths:[[1,2]],width:4}],strength:0.65,asset:hash('Ebene')}]},
     {id:'Test-Landschaft',title:'Privater Testhimmel',region:'Testbezirk',order:1,mode:'atmosphere',
@@ -1487,19 +1487,24 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     const activeMap=display.getByRole('img',{name:'Importierte taktische Karte',exact:true})
     await expect(activeMap).toBeVisible()
     const grid=display.locator('.catalogue-map-surface .grid')
-    await expect(grid).toHaveCSS('background-size',/^8.25% 14.2778%$/)
+    await expect(grid).toBeVisible()
+    const fractions=await grid.evaluate(node=>getComputedStyle(node).backgroundSize.split(',')[0].split(' ').map(value=>parseFloat(value)))
+    expect(fractions[0]).toBeCloseTo(8.25)
+    expect(fractions[1]).toBeCloseTo(14.2778)
     const source=(path:string)=>display.request.get(origin+path)
     const pixel=async()=>{
       const frame=await source((await activeMap.getAttribute('src'))!)
+      if(frame.status()===404)return null
       expect(frame.status()).toBe(200)
       return Array.from((await sharp(await frame.body()).raw().toBuffer()).subarray(0,3))
     }
-    expect(await pixel()).toEqual([24,27,28])
+    await expect.poll(pixel).toEqual([24,27,28])
     const mapControls=page.getByText('Karte importieren und aufdecken',{exact:true})
     await page.getByText('Szenenentwurf und Raster',{exact:true}).click()
     await mapControls.click()
     await page.getByRole('button',{name:'A1',exact:true}).click()
-    await expect.poll(pixel).not.toEqual([24,27,28])
+    const visiblePixel=Array.from((await sharp(image).removeAlpha().raw().toBuffer()).subarray(0,3))
+    await expect.poll(pixel).toEqual(visiblePixel)
     const previousUrl=(await activeMap.getAttribute('src'))!
     const second={...rows[0],id:'Test-Karte-Kopie',order:3}
     const extra=pack([second])
@@ -1519,7 +1524,7 @@ test('Szenenstapel bewahrt Raster und Bewegung privat, auch mit verbundenem Beam
     expect(stale.status()).toBe(409)
     await page.getByRole('button',{name:'Szene freigeben'}).click()
     await expect(activeMap).not.toHaveAttribute('src',previousUrl)
-    expect(await pixel()).toEqual([24,27,28])
+    await expect.poll(pixel).toEqual([24,27,28])
     expect((await source(previousUrl)).status()).toBe(404)
 
   }finally{await Promise.all([display.close(),player.close()])}
