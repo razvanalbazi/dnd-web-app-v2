@@ -1709,5 +1709,20 @@ test('Kapitelstapel bleibt privat, speichert Fortschritt und legt optionale Ques
     await page.getByRole('button',{name,exact:true}).click()
     await page.getByText('Kapitelbibliothek',{exact:true}).click()
     await expect(page.getByText(chapter.name+' · Aktives Kapitel',{exact:true})).toBeVisible()
+    const scratch=caseDir(),snapshot=join(scratch,'handlung.sqlite'),restored=join(scratch,'wiederhergestellt')
+    execFileSync(process.execPath,['server/backup.ts','backup',process.env.PW_DATA!,snapshot],{stdio:'pipe'})
+    execFileSync(process.execPath,['server/backup.ts','restore',snapshot,restored],{stdio:'pipe'})
+    const restoredStory=new DatabaseSync(join(restored,'spieltisch.sqlite'),{readOnly:true})
+    try{expect(restoredStory.prepare('SELECT chapter,revision FROM story_progress WHERE campaign=?').get(id))
+      .toEqual({chapter:chapter.id,revision:1})}finally{restoredStory.close()}
+    const fixture=new DatabaseSync(snapshot)
+    try{
+      expect(()=>fixture.prepare('UPDATE story_progress SET revision=1.5 WHERE campaign=?').run(id)).toThrow()
+      fixture.exec('PRAGMA ignore_check_constraints=ON')
+      fixture.prepare('UPDATE story_progress SET revision=1.5 WHERE campaign=?').run(id)
+    }finally{fixture.close()}
+    const refusal=spawnSync(process.execPath,['server/backup.ts','restore',snapshot,join(scratch,'abgewiesen')],{encoding:'utf8'})
+    expect(refusal.status).not.toBe(0)
+    expect(existsSync(join(scratch,'abgewiesen','spieltisch.sqlite'))).toBe(false)
   }finally{await player.close()}
 })

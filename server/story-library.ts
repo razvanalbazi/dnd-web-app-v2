@@ -17,7 +17,7 @@ export function migrateStoryLibrary(db:DatabaseSync){
         PRIMARY KEY(campaign,source_id)
       );
       CREATE TABLE story_progress(
-        campaign TEXT PRIMARY KEY, library TEXT NOT NULL, chapter TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0),
+        campaign TEXT PRIMARY KEY, library TEXT NOT NULL, chapter TEXT NOT NULL, revision INTEGER NOT NULL CHECK(typeof(revision)='integer' AND revision BETWEEN 1 AND 9007199254740991),
         FOREIGN KEY(campaign,library) REFERENCES story_import_sources(campaign,source_id)
       );
       CREATE TABLE story_quest_links(
@@ -75,8 +75,9 @@ export function verifyStoryBackup(db:DatabaseSync){
     const story=readStoryTemplate(JSON.parse(String(row.content)))
     const campaign=String(row.campaign),source=String(row.source_id)
     if(story.id!==source||missingStoryReferences(db,campaign,story).length)throw Error('Ungültiger Kapitelverweis in der Sicherung.')
-    const progress=db.prepare('SELECT chapter FROM story_progress WHERE campaign=? AND library=?').get(campaign,source)
-    if(progress&&!story.chapters.some(chapter=>chapter.id===progress.chapter))throw Error('Ungültiger Kapitelfortschritt in der Sicherung.')
+    const progress=db.prepare('SELECT chapter,revision FROM story_progress WHERE campaign=? AND library=?').get(campaign,source)
+    if(progress&&(typeof progress.revision!=='number'||!Number.isSafeInteger(progress.revision)||progress.revision<1||
+      !story.chapters.some(chapter=>chapter.id===progress.chapter)))throw Error('Ungültiger Kapitelfortschritt in der Sicherung.')
     for(const item of db.prepare('SELECT source_id FROM story_quest_links WHERE campaign=? AND library=?').iterate(campaign,source))
       if(!story.optionalQuests.some(quest=>quest.id===item.source_id))throw Error('Ungültiger Questverweis in der Sicherung.')
   }
@@ -104,7 +105,7 @@ export function storyLibrary(app:FastifyInstance,db:DatabaseSync){
       const current=db.prepare('SELECT library,chapter,revision FROM story_progress WHERE campaign=?').get(campaign)
       const revision=Number(current?.revision??0)
       if(current?.library===source&&current.chapter===b.chapter)return {revision}
-      if(b.revision!==revision)return res.code(409).send()
+      if(b.revision!==revision||revision>=Number.MAX_SAFE_INTEGER)return res.code(409).send()
       db.prepare(`INSERT INTO story_progress(campaign,library,chapter,revision) VALUES(?,?,?,?)
         ON CONFLICT(campaign) DO UPDATE SET library=excluded.library,chapter=excluded.chapter,revision=excluded.revision`)
         .run(campaign,source,b.chapter,revision+1)
