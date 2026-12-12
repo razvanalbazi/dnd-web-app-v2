@@ -101,10 +101,8 @@ def transfer(source, target, campaign, backup=None):
     if parent.stat().st_uid != os.getuid() or parent.stat().st_mode & 0o077:
         raise ValueError("Sicherungsordner ist nicht privat.")
     backup = parent / backup.name
-    reserved = {path.with_name("studio-running") for path in (source, target)}
-    reserved.update(Path(str(path) + suffix) for path in (source, target) for suffix in ("", "-journal", "-wal", "-shm"))
-    if backup in reserved:
-        raise ValueError("Sicherungsziel kollidiert mit einer SQLite- oder Sperrdatei.")
+    if any(parent.samefile(path.parent) for path in (source, target)):
+        raise ValueError("Die Sicherung muss in einem separaten privaten Ordner liegen.")
     if backup.exists():
         raise ValueError("Die Sicherungsdatei existiert bereits.")
     lock = target.with_name("studio-running")

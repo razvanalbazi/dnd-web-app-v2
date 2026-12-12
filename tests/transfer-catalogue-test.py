@@ -16,6 +16,8 @@ class TransferTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
+        self.backups = self.directory / "backups"
+        self.backups.mkdir(mode=0o700)
         self.source = self.fixture("source.sqlite", "bundle")
         self.target = self.fixture("target.sqlite", "personal")
 
@@ -40,7 +42,7 @@ class TransferTest(unittest.TestCase):
         preview = CATALOGUE.transfer(self.source, self.target, None)
         self.assertEqual(preview, dict.fromkeys(CATALOGUE.TABLES, 1))
         self.assertEqual(before, self.target.read_bytes())
-        backup = self.directory / "previous.sqlite"
+        backup = self.backups / "previous.sqlite"
         self.assertEqual(preview, CATALOGUE.transfer(self.source, self.target, None, backup))
         with sqlite3.connect(backup) as db:
             self.assertEqual(db.execute("SELECT id FROM campaigns").fetchall(), [("personal",)])
@@ -50,19 +52,19 @@ class TransferTest(unittest.TestCase):
             for table in CATALOGUE.TABLES[1:]:
                 self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (2,))
         with self.assertRaises(ValueError):
-            CATALOGUE.transfer(self.source, self.target, None, self.directory / "duplicate.sqlite")
+            CATALOGUE.transfer(self.source, self.target, None, self.backups / "duplicate.sqlite")
         self.assertFalse(self.target.with_name("studio-running").exists())
 
     def test_studio_lock(self):
         self.target.with_name("studio-running").write_text("synthetic")
-        backup = self.directory / "untouched.sqlite"
+        backup = self.backups / "untouched.sqlite"
         with self.assertRaises(FileExistsError):
             CATALOGUE.transfer(self.source, self.target, None, backup)
         self.assertFalse(backup.exists())
 
     def test_reserved_backup_paths(self):
         for path in (self.source, self.target):
-            for suffix in ("-journal", "-wal", "-shm"):
+            for suffix in ("-journal", "-wal", "-shm", "-JOURNAL", "-WAL", "-SHM"):
                 with self.subTest(path=path.name, suffix=suffix):
                     reserved = Path(str(path) + suffix)
                     with self.assertRaises(ValueError):
