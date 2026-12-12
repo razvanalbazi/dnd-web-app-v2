@@ -1848,7 +1848,7 @@ test('Talentstapel prüft Mindeststufe und zeigt nur die zugewiesene private Reg
   await expect(panel.getByRole('status')).toContainText('1 Talente übernommen')
   await page.getByText(sample.name,{exact:true}).click()
   const target=page.getByRole('combobox',{name:'Figur für Talentzuweisung',exact:true})
-  const assign={characterId:high.id,talentId:sample.id,assign:true,expected:false}
+  const assign={characterId:high.id,talentId:sample.id,assign:true,revision:0}
   const path='/talent-library/assignment'
   expect((await api(path,{...assign,characterId:low.id})).status()).toBe(422)
   await target.selectOption(low.id)
@@ -1876,5 +1876,9 @@ test('Talentstapel prüft Mindeststufe und zeigt nur die zugewiesene private Reg
     expect((await dto()).talents).toHaveLength(1)
     await page.getByRole('button',{name:'Zuweisung aufheben',exact:true}).click()
     await expect.poll(async()=>(await dto()).talents).toEqual([])
+    expect((await api(path,assign)).status()).toBe(409)
+    expect((await dto()).talents).toEqual([])
+    await target.selectOption(low.id)
+    await expect(page.getByText('Talentzuweisung aufgehoben.',{exact:true})).toHaveCount(0)
   }finally{await player.close()}
 })
