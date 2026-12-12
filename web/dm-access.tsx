@@ -49,8 +49,8 @@ export function DmAccess({personal,reload}:{personal:boolean,reload:()=>Promise<
     }catch{setMessage('Gerät konnte nicht widerrufen werden.')}
     finally{setBusy(false)}
   }
-  return <details className="login-panel"><summary>DM-Zugang und gespeicherte Geräte</summary>
-    <form onSubmit={update}>
+  return <details className="dm-access"><summary>DM-Zugang und gespeicherte Geräte</summary>
+    <div className="dm-access-panel"><form onSubmit={update}>
       {personal&&<label>Aktuelle PIN oder aktuelles Passwort<input name="current" type="password" required autoComplete="current-password"/></label>}
       <label>Neue PIN oder neues Passwort<input name="secret" type="password" required maxLength={128} autoComplete="new-password"/></label>
       <label>Neue Eingabe wiederholen<input name="confirm" type="password" required maxLength={128} autoComplete="new-password"/></label>
@@ -62,6 +62,6 @@ export function DmAccess({personal,reload}:{personal:boolean,reload:()=>Promise<
       <strong>{device.label}</strong>{device.current===1?' · Dieses Gerät':''} · Ablauf {new Date(device.expires).toLocaleString('de-DE')}
       <button type="button" disabled={busy} aria-label={'Zugang für '+device.label+' widerrufen'} onClick={()=>void revoke(device)}>Widerrufen</button>
     </li>)}</ul>}
-    <p role="status">{message}</p>
+    <p role="status">{message}</p></div>
   </details>
 }
