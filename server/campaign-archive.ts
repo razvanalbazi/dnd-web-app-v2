@@ -1,8 +1,8 @@
-import {createHash} from 'node:crypto'
+import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto'
 import {crc32,inflateRawSync} from 'node:zlib'
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
-import {materialize} from './blueprints.ts'
+import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
 import {MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
@@ -110,16 +110,34 @@ function readCampaignArchive(zip:Buffer){
 }
 
 const digest=(zip:Buffer)=>createHash('sha256').update(zip).digest('hex')
-const requestIdPattern=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i
-export function campaignArchives(app:FastifyInstance,db:DatabaseSync){
+const sha256=/^[a-f0-9]{64}$/
+const ticketTtl=10*60*1000
+
+export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(cookie?:string)=>string){
+  const ticketKey=randomBytes(32)
+  function signature(session:string,hash:string,expiry:string){
+    return createHmac('sha256',ticketKey).update(session+':'+hash+':'+expiry).digest()
+  }
+  function issueTicket(session:string,hash:string){
+    const expiry=String(Date.now()+ticketTtl)
+    return expiry+'.'+signature(session,hash,expiry).toString('hex')
+  }
+  function validTicket(ticket:unknown,session:string,hash:string){
+    if(typeof ticket!=='string')return false
+    const parts=/^(\d{13})\.([a-f0-9]{64})$/.exec(ticket)
+    return !!parts&&Number(parts[1])>Date.now()&&
+      timingSafeEqual(signature(session,hash,parts[1]),Buffer.from(parts[2],'hex'))
+  }
   app.register(async scoped=>{
     scoped.addContentTypeParser(archiveType,{parseAs:'buffer',bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(_req,body,done)=>done(null,body))
     scoped.post<{Body:Buffer}>('/api/dm/campaign-archives/preview',{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
       if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body))return res.code(415).send({error:'ZIP als application/zip senden.'})
       try{
         const blueprint=readCampaignArchive(req.body)
-        const preview:CampaignArchivePreview={archiveVersion:1,sha256:digest(req.body),
-          blueprintVersion:blueprint.version,items:blueprint.items.length,recipes:blueprint.recipes.length}
+        const sha256=digest(req.body)
+        const preview:CampaignArchivePreview={archiveVersion:1,sha256,
+          blueprintVersion:blueprint.version,items:blueprint.items.length,recipes:blueprint.recipes.length,
+          ticket:blueprint.version===2?issueTicket(sessionId(req.headers.cookie),sha256):null}
         return preview
       }
       catch(error){
@@ -127,24 +145,32 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync){
         throw error
       }
     })
+    scoped.get<{Params:{digest:string}}>('/api/dm/campaign-archives/receipt/:digest',(req,res)=>{
+      if(!sha256.test(req.params.digest))return res.code(400).send()
+      const receipt=archiveReceipt(db,req.params.digest)
+      return receipt?{id:receipt.campaign}:res.code(404).send()
+    })
     scoped.post<{Body:Buffer}>('/api/dm/campaign-archives/import',{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
       if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
         return res.code(415).send({error:'ZIP als application/zip senden.'})
       }
-      const provided=req.headers['x-archive-sha256'],ticket=req.headers['x-import-request'],encodedName=req.headers['x-campaign-name']
-      if(typeof provided!=='string'||typeof ticket!=='string'||!requestIdPattern.test(ticket)||typeof encodedName!=='string'){
+      const ticket=req.headers['x-archive-ticket'],encodedName=req.headers['x-campaign-name']
+      if(typeof encodedName!=='string'){
         return res.code(400).send({error:'Importbestätigung ungültig.'})
       }
       let name:string
       try{name=decodeURIComponent(encodedName).trim()}
       catch{return res.code(400).send({error:'Kampagnenname ungültig.'})}
       if(!name||name.length>100||/[\p{Cc}\p{Cf}]/u.test(name))return res.code(400).send({error:'Kampagnenname ungültig.'})
-      if(provided!==digest(req.body))return res.code(409).send({error:'Das ZIP stimmt nicht mehr mit der Vorschau überein.'})
+      const hash=digest(req.body)
+      if(!validTicket(ticket,sessionId(req.headers.cookie),hash)){
+        return res.code(409).send({error:'ZIP-Vorprüfung fehlt, ist abgelaufen oder gehört zu einer anderen DM-Sitzung oder Datei.'})
+      }
       try{
         const plan=readCampaignArchive(req.body)
         if(plan.version!==2)return res.code(400).send({error:'Die ZIP-Übernahme benötigt einen Bauplan V2 mit stabilen Gegenstands-IDs.'})
-        const id=materialize(db,name,ticket,plan,provided)
-        return id?{id}:res.code(409).send({error:'Diese Importbestätigung wurde bereits für eine andere Kampagne oder Vorlage verwendet.'})
+        const id=materialize(db,name,randomUUID(),plan,hash)
+        return id?{id}:res.code(409).send({error:'Dieser Bauplan oder Kampagnenname wurde bereits für eine ZIP-Übernahme verwendet. Die bestehende Kampagne bleibt erhalten.'})
       }catch(error){
         if(error instanceof InvalidArchive)return res.code(400).send({error:error.message})
         throw error

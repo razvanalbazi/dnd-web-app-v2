@@ -37,10 +37,22 @@ export function migrateArchiveReceipts(db:DatabaseSync){
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
+export function archiveReceipt(db:DatabaseSync,digest:string){
+  return db.prepare('SELECT campaign,name FROM campaign_blueprints WHERE source_digest=? ORDER BY rowid LIMIT 1').get(digest)
+}
+
 export function materialize(db:DatabaseSync,name:string,request:string,plan:Blueprint|BlueprintV2,sourceDigest:string|null=null){
   const manifest=JSON.stringify(plan)
   db.exec('BEGIN IMMEDIATE')
   try{
+    if(sourceDigest!==null){
+      const receipt=archiveReceipt(db,sourceDigest)
+      const conflict=db.prepare('SELECT 1 FROM campaign_blueprints WHERE source_digest IS NOT NULL AND (manifest=? OR name=?)').get(manifest,name)
+      if(receipt||conflict){
+        db.exec('COMMIT')
+        return receipt?.name===name?String(receipt.campaign):null
+      }
+    }
     const prior=db.prepare('SELECT campaign,name,manifest,source_digest FROM campaign_blueprints WHERE request=?').get(request)
     if(prior){
       db.exec('COMMIT')
@@ -62,9 +74,9 @@ export function materialize(db:DatabaseSync,name:string,request:string,plan:Blue
         ids.set(entry.id,id)
       }
     }
-    const recipe=db.prepare(`INSERT INTO shop_services(id,campaign,kind,input,quantity,output,price)
-      VALUES(?,?,'craft',?,?,?,?)`)
-    for(const r of plan.recipes)recipe.run(randomUUID(),campaign,ids.get(r.input)!,r.quantity,ids.get(r.output)!,r.fee)
+    const recipe=db.prepare(`INSERT INTO shop_services(id,campaign,kind,input,quantity,output,price,open)
+      VALUES(?,?,'craft',?,?,?,?,?)`)
+    for(const r of plan.recipes)recipe.run(randomUUID(),campaign,ids.get(r.input)!,r.quantity,ids.get(r.output)!,r.fee,sourceDigest===null?1:0)
     db.prepare('INSERT INTO campaign_blueprints(campaign,request,name,manifest,source_digest) VALUES(?,?,?,?,?)').run(campaign,request,name,manifest,sourceDigest)
     db.exec('COMMIT')
     return campaign

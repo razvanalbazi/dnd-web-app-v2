@@ -12,6 +12,7 @@ export type Services = {buybacks:Buyback[],recipes:Recipe[]}
 type BuybackInput = {action:'buyback',itemId:string,price:number,stock:number}
 type RecipeInput = {action:'recipe',inputItemId:string,inputQuantity:number,outputItemId:string,fee:number}
 type CloseInput = {action:'close-service',offerId:string}
+type OpenRecipeInput = {action:'open-recipe',offerId:string}
 type Trade = {characterId:string,buyerScope:string,offerId:string,expectedPrice:number}
 type MerchantProps = {url:string,items:Item[],data:Services,refresh:()=>void}
 
@@ -76,6 +77,7 @@ function RecipeForm({url,items,refresh}:Pick<MerchantProps,'url'|'items'|'refres
 
 export function MerchantServices({url,items,data,refresh}:MerchantProps){
   const close=useOrder<CloseInput>(url,'close-service','Dienst geschlossen.',refresh)
+  const open=useOrder<OpenRecipeInput>(url,'open-recipe','Rezept freigegeben.',refresh)
   function closer(id:string,label:string){
     return <button type="button" aria-label={label} disabled={close.busy||!!close.pending}
       onClick={()=>close.submit({action:'close-service',offerId:id})}>Schließen</button>
@@ -88,10 +90,14 @@ export function MerchantServices({url,items,data,refresh}:MerchantProps){
         {b.open&&closer(b.id,'Ankauf '+b.name+' schließen')}</li>)}
       {data.recipes.map(r=><li key={r.id}><div><strong>{r.outputName}</strong>
         <small>1 Stück aus {r.inputQuantity} × {r.inputName} · Gebühr {r.fee} Gold · {r.open?'Offen':'Geschlossen'}</small></div>
-        {r.open&&closer(r.id,'Rezept '+r.outputName+' schließen')}</li>)}
+        {r.open?closer(r.id,'Rezept '+r.outputName+' schließen'):
+          <button type="button" aria-label={'Rezept '+r.outputName+' freigeben'} disabled={open.busy||!!open.pending}
+            onClick={()=>open.submit({action:'open-recipe',offerId:r.id})}>Freigeben</button>}</li>)}
     </ul>
     {close.pending&&<button type="button" disabled={close.busy} onClick={()=>close.submit(close.pending!)}>Dienstschließung erneut bestätigen</button>}
     <p role="status">{close.status}</p>
+    {open.pending&&<button type="button" disabled={open.busy} onClick={()=>open.submit(open.pending!)}>Rezeptfreigabe erneut bestätigen</button>}
+    <p role="status">{open.status}</p>
   </section>
 }
 

@@ -1,19 +1,30 @@
 import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react'
 import {MAX_CAMPAIGN_ARCHIVE_BYTES,type CampaignArchivePreview} from '../shared/campaign-archive.js'
 
-type Ticket={name:string,sha256:string,requestId:string}
+const recoveryKey='spieltisch:zip-confirmation'
+function storedConfirmation(){
+  const saved=sessionStorage.getItem(recoveryKey)
+  return saved&&/^[a-f0-9]{64}$/.test(saved)?saved:null
+}
 export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise<void>}){
   const [file,setFile]=useState<File|null>(null)
   const [preview,setPreview]=useState<CampaignArchivePreview|null>(null)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [name,setName]=useState('')
-  const [pending,setPending]=useState<Ticket|null>(null)
+  const [pending,setPending]=useState(storedConfirmation)
+  const [canReselect,setCanReselect]=useState(false)
+  const [needsLogin,setNeedsLogin]=useState(false)
   const [created,setCreated]=useState<string|null>(null)
   const confirmation=useRef(false)
   const fileField=useRef<HTMLInputElement>(null)
   const inFlight=useRef<AbortController|null>(null)
-  useEffect(()=>()=>inFlight.current?.abort(),[])
+  useEffect(()=>{
+    const controller=new AbortController()
+    const saved=storedConfirmation()
+    if(saved)void recover(saved,controller.signal)
+    return ()=>{controller.abort();inFlight.current?.abort()}
+  },[])
 
   function select(event:ChangeEvent<HTMLInputElement>){
     if(confirmation.current)return
@@ -31,7 +42,7 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
 
   async function check(event:FormEvent){
     event.preventDefault()
-    if(!file||inFlight.current||pending||created)return
+    if(!file||inFlight.current||confirmation.current||created||(pending&&!canReselect))return
     const controller=new AbortController()
     inFlight.current=controller
     setError('')
@@ -42,11 +53,17 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
       if(controller.signal.aborted)return
       if(response.ok){
         const data=await response.json() as CampaignArchivePreview
-        if(!controller.signal.aborted)setPreview(data)
+        if(controller.signal.aborted)return
+        if(pending&&pending!==data.sha256){
+          setError('Bitte das ZIP der ausstehenden Übernahme erneut auswählen.')
+          return
+        }
+        setPreview(data)
       }else{
         const problem=await response.json().catch(()=>null)
-        if(!controller.signal.aborted)setError(response.status===401?'DM-Sitzung abgelaufen.':
-          response.status===413?'Das ZIP-Paket überschreitet 1 MiB.':
+        if(controller.signal.aborted)return
+        if(response.status===401)expiredSession()
+        else setError(response.status===413?'Das ZIP-Paket überschreitet 1 MiB.':
           typeof problem?.error==='string'&&response.status===400?problem.error:'ZIP-Paket konnte nicht geprüft werden.')
       }
     }catch{
@@ -61,56 +78,103 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
     catch{setError('Kampagne gespeichert. Sie kann erneut geöffnet werden.')}
   }
 
-  async function confirm(event:FormEvent){
-    event.preventDefault()
-    if(!file||preview?.blueprintVersion!==2||confirmation.current||created)return
-    const ticket=pending??{name:name.trim(),sha256:preview.sha256,requestId:crypto.randomUUID()}
-    if(!ticket.name)return
-    confirmation.current=true
-    setPending(ticket)
+  function clearConfirmation(){
+    sessionStorage.removeItem(recoveryKey)
+    setPending(null)
+    setCanReselect(false)
+  }
+
+  async function saved(id:string){
+    clearConfirmation()
+    setCreated(id)
+    await open(id)
+  }
+
+  function expiredSession(){
+    setNeedsLogin(true)
+    setError('DM-Sitzung abgelaufen. Nach erneuter Anmeldung kann die Übernahme geprüft werden.')
+  }
+
+  async function recover(hash:string,signal?:AbortSignal){
     setBusy(true)
     setError('')
     try{
+      const response=await fetch('/api/dm/campaign-archives/receipt/'+hash,{signal})
+      if(signal?.aborted)return
+      if(response.status===401){expiredSession();return}
+      if(response.status===404){
+        setCanReselect(true)
+        setPreview(null)
+        setError('Noch keine Quittung gefunden. Für einen erneuten Versuch dasselbe ZIP vorprüfen.')
+        return
+      }
+      if(!response.ok)throw Error()
+      const data=await response.json()
+      if(!signal?.aborted)await saved(data.id)
+    }catch{
+      if(!signal?.aborted)setError('Quittung konnte nicht abgerufen werden. Übernahme erneut prüfen.')
+    }finally{if(!signal?.aborted)setBusy(false)}
+  }
+
+  async function confirm(event:FormEvent){
+    event.preventDefault()
+    if(!file||!preview?.ticket||confirmation.current||created||needsLogin)return
+    const campaignName=name.trim()
+    if(!campaignName||(pending&&pending!==preview.sha256))return
+    confirmation.current=true
+    setBusy(true)
+    setError('')
+    try{
+      // Keep only the archive fingerprint across a reload. The server holds the receipt.
+      sessionStorage.setItem(recoveryKey,preview.sha256)
+      setPending(preview.sha256)
       const response=await fetch('/api/dm/campaign-archives/import',{
         method:'POST',body:file,headers:{
           'Content-Type':'application/zip',
-          'X-Archive-Sha256':ticket.sha256,
-          'X-Import-Request':ticket.requestId,
-          'X-Campaign-Name':encodeURIComponent(ticket.name)
+          'X-Archive-Ticket':preview.ticket,
+          'X-Campaign-Name':encodeURIComponent(campaignName)
         }
       })
+      if(response.status===401){expiredSession();return}
       if(!response.ok){
         if(response.status>=500)throw Error()
         const problem=await response.json().catch(()=>null)
-        setPending(null)
-        setError(response.status===401?'DM-Sitzung abgelaufen.':typeof problem?.error==='string'?problem.error:'ZIP-Übernahme abgelehnt.')
+        setCanReselect(true)
+        setPreview(null)
+        setError(typeof problem?.error==='string'?problem.error:'ZIP-Übernahme abgelehnt.')
         return
       }
       const data=await response.json()
       if(typeof data.id!=='string')throw Error()
-      setCreated(data.id)
-      setPending(null)
-      await open(data.id)
-    }catch{setError('Bestätigung fehlt. Dieselbe Übernahme erneut senden.')}
-    finally{confirmation.current=false;setBusy(false)}
+      await saved(data.id)
+    }catch{
+      setCanReselect(false)
+      setPreview(null)
+      setError('Bestätigung fehlt. Übernahme erneut prüfen.')
+    }finally{confirmation.current=false;setBusy(false)}
   }
 
   return <section aria-label="ZIP-Vorprüfung">
     <h3>ZIP-Paket vorprüfen</h3>
     <p>Das Content Studio prüft ZIP-Pakete bis 1 MiB. Die Vorprüfung speichert und veröffentlicht keine Inhalte.</p>
     <form onSubmit={check}>
-      <label>Kampagnenpaket ZIP<input ref={fileField} type="file" accept=".zip,application/zip" disabled={!!pending||!!created} onChange={select}/></label>
-      <button disabled={!file||busy||!!pending||!!created}>{busy?'Paket wird geprüft …':'ZIP prüfen'}</button>
+      <label>Kampagnenpaket ZIP<input ref={fileField} type="file" accept=".zip,application/zip" disabled={busy||(!!pending&&!canReselect)||!!created||needsLogin} onChange={select}/></label>
+      <button disabled={!file||busy||(!!pending&&!canReselect)||!!created||needsLogin}>{inFlight.current?'Paket wird geprüft …':'ZIP prüfen'}</button>
     </form>
     {error&&<p role="alert">{error}</p>}
+    {needsLogin&&<a href="/dm">Erneut anmelden</a>}
+    {pending&&!needsLogin&&<button type="button" disabled={busy} onClick={()=>void recover(pending)}>Übernahme erneut prüfen</button>}
+    {pending&&canReselect&&!needsLogin&&<button type="button" disabled={busy} onClick={()=>{
+      clearConfirmation();setPreview(null);setError('')
+    }}>Wiederaufnahme verwerfen</button>}
     {preview&&<div role="status">
       <strong>ZIP-Paket geprüft.</strong>
       <p>Paketformat V{preview.archiveVersion} · Bauplan V{preview.blueprintVersion} · {preview.items} Gegenstände · {preview.recipes} Rezepte</p>
     </div>}
     {preview?.blueprintVersion===1&&<p>Für die ZIP-Übernahme einen Bauplan V2 verwenden.</p>}
     {preview?.blueprintVersion===2&&!created&&<form onSubmit={confirm}>
-      <label>Kampagnenname für ZIP<input value={name} maxLength={100} required disabled={busy||!!pending} onChange={e=>setName(e.target.value)}/></label>
-      <button disabled={busy||!name.trim()}>{pending?'Dieselbe Übernahme erneut senden':'ZIP-Übernahme bestätigen'}</button>
+      <label>Kampagnenname für ZIP<input value={name} maxLength={100} required disabled={busy||needsLogin} onChange={e=>setName(e.target.value)}/></label>
+      <button disabled={busy||needsLogin||!name.trim()}>ZIP-Übernahme bestätigen</button>
     </form>}
     {created&&<div>
       <p role="status">Kampagne gespeichert.</p>

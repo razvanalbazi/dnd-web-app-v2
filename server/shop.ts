@@ -9,7 +9,8 @@ type CloseCommand={action:'close',requestId:string,offerId:string}
 type BuybackCommand={action:'buyback',requestId:string,itemId:string,price:number,stock:number}
 type RecipeCommand={action:'recipe',requestId:string,inputItemId:string,inputQuantity:number,outputItemId:string,fee:number}
 type CloseService={action:'close-service',requestId:string,offerId:string}
-type ServiceCommand=BuybackCommand|RecipeCommand|CloseService
+type OpenRecipe={action:'open-recipe',requestId:string,offerId:string}
+type ServiceCommand=BuybackCommand|RecipeCommand|CloseService|OpenRecipe
 type Command=OfferCommand|CloseCommand
 type Purchase={buyerScope:string,requestId:string,characterId:string,offerId:string,expectedPrice:number}
 
@@ -124,7 +125,8 @@ function changeService(db:DatabaseSync,campaign:string,b:ServiceCommand){
     if(!only(b,['action','requestId','inputItemId','inputQuantity','outputItemId','fee'])||
       typeof b.inputItemId!=='string'||typeof b.outputItemId!=='string'||b.inputItemId===b.outputItemId||
       !bounded(b.inputQuantity)||!(bounded(b.fee)||b.fee===0))throw new Refused(400)
-  }else if(!only(b,['action','requestId','offerId'])||typeof b.offerId!=='string')throw new Refused(400)
+  }else if((b.action!=='close-service'&&b.action!=='open-recipe')||
+    !only(b,['action','requestId','offerId'])||typeof b.offerId!=='string')throw new Refused(400)
   const payload=JSON.stringify(b,Object.keys(b).sort())
   const prior=db.prepare('SELECT payload,offer FROM service_commands WHERE campaign=? AND request=? UNION ALL SELECT payload,offer FROM shop_commands WHERE campaign=? AND request=?')
     .get(campaign,b.requestId,campaign,b.requestId)
@@ -132,8 +134,10 @@ function changeService(db:DatabaseSync,campaign:string,b:ServiceCommand){
     if(prior.payload!==payload)throw new Refused(409)
     return String(prior.offer)
   }
-  const id=b.action==='close-service'?b.offerId:randomUUID()
-  if(b.action==='close-service'){
+  const id='offerId' in b?b.offerId:randomUUID()
+  if(b.action==='open-recipe'){
+    if(!db.prepare("UPDATE shop_services SET open=1 WHERE campaign=? AND id=? AND kind='craft'").run(campaign,id).changes)throw new Refused(404)
+  }else if(b.action==='close-service'){
     if(!db.prepare('UPDATE shop_services SET open=0 WHERE campaign=? AND id=?').run(campaign,id).changes)throw new Refused(404)
   }else if(b.action==='buyback'){
     if(!db.prepare(`INSERT INTO shop_services(campaign,id,kind,input,quantity,price,stock)
@@ -220,10 +224,10 @@ export function shop(app:FastifyInstance,db:DatabaseSync){
   app.post<{Params:Campaign,Body:Command|ServiceCommand}>(dm,(req,res)=>{
     try{
       const b=req.body
-      const id=transaction(db,'write',()=>b?.action==='buyback'||b?.action==='recipe'||b?.action==='close-service'
+      const id=transaction(db,'write',()=>b?.action==='buyback'||b?.action==='recipe'||b?.action==='close-service'||b?.action==='open-recipe'
         ?changeService(db,req.params.campaign,b):changeOffer(db,req.params.campaign,b))
 
-      return b.action==='close'||b.action==='close-service'?res.code(204).send():{id}
+      return b.action==='close'||b.action==='close-service'||b.action==='open-recipe'?res.code(204).send():{id}
     }catch(e){if(e instanceof Refused)return res.code(e.status).send();throw e}
   })
   app.get('/api/player/shop',(req,res)=>{

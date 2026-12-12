@@ -117,57 +117,85 @@ test('ZIP-Validator lehnt Struktur-, Integritäts-, Schema- und Verweisfehler ab
   expect(oversized.status()).toBe(413)
 })
 
-test('ZIP-Bestätigung bindet die Vorschau und bucht bei verlorener Antwort genau einmal',async({page,browser})=>{
+for(const expired of [false,true]){
+test('ZIP-Bestätigung nach Antwortverlust wiederfinden '+(expired?'und neu anmelden':'nach Reload'),async({page,browser})=>{
+  const key=readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8')
+  const login=async()=>{
+    await page.getByLabel('DM-Zugangsschlüssel').fill(key)
+    await page.getByRole('button',{name:'Anmelden'}).click()
+    await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  }
   await page.goto('/')
   await page.getByRole('link',{name:/DM Studio/}).click()
-  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
-  await page.getByRole('button',{name:'Anmelden'}).click()
-  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  await login()
   const origin=new URL(page.url()).origin
-  const endpoint=origin+'/api/dm/campaign-archives/import'
+  const base=origin+'/api/dm/campaign-archives'
+  const endpoint=base+'/import'
   const get=async(path:string)=>(await(await page.request.get(origin+path)).json())
-  const archive=zip(members())
-  const changed=zip(members().map((entry,i)=>i?{...entry,deflate:false}:entry))
-  const hash=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
-  const title='Bestätigte Archivprobe'
+  const plan={...blueprint,recipes:[{...blueprint.recipes[0],fee:expired?2:1}]}
+  const archive=zip(members(plan))
+  const changed=zip(members(plan).map((entry,i)=>i?{...entry,deflate:false}:entry))
+  const title='Bestätigte Archivprobe '+(expired?'Sitzung':'Reload')
   const before=await get('/api/dm/campaigns')
   const upload=page.getByRole('region',{name:'ZIP-Vorprüfung'})
+  const headers={origin,'content-type':'application/zip','x-campaign-name':encodeURIComponent(title)}
+  const preview=await page.request.post(base+'/preview',{headers,data:archive})
+  const {sha256,ticket}=await preview.json()
+  const receipt=base+'/receipt/'+sha256
+  expect((await page.request.get(receipt)).status()).toBe(404)
+  expect((await page.request.post(endpoint,{headers,data:archive})).status()).toBe(409)
+  expect((await page.request.post(endpoint,{headers:{...headers,'x-archive-ticket':ticket},data:changed})).status()).toBe(409)
+  const otherDm=await browser.newPage()
+  try{
+    expect((await otherDm.request.post(origin+'/api/login',{headers:{origin},data:{key}})).status()).toBe(204)
+    expect((await otherDm.request.post(endpoint,{headers:{...headers,'x-archive-ticket':ticket},data:archive})).status()).toBe(409)
+  }finally{await otherDm.close()}
   await upload.getByLabel('Kampagnenpaket ZIP').setInputFiles({name:'synthetisch.zip',mimeType:'application/zip',buffer:archive})
   await upload.getByRole('button',{name:'ZIP prüfen',exact:true}).click()
   await expect(upload.getByRole('status')).toContainText('Bauplan V2')
   expect(await get('/api/dm/campaigns')).toEqual(before)
-  const headers={origin,'content-type':'application/zip','x-archive-sha256':hash(archive),'x-import-request':randomUUID(),'x-campaign-name':encodeURIComponent(title)}
-  expect((await page.request.post(endpoint,{headers,data:changed})).status()).toBe(409)
-  expect(await get('/api/dm/campaigns')).toEqual(before)
-  let contextHeaders:Record<string,string>|undefined,firstId:string|undefined
+
+  let firstId:string|undefined
   await page.route(endpoint,async route=>{
-    if(contextHeaders){await route.continue();return}
-    contextHeaders=route.request().headers()
-    const receipt=await route.fetch()
-    firstId=(await receipt.json()).id
-    await route.abort()
+    const response=await route.fetch()
+    firstId=(await response.json()).id
+    if(expired){
+      expect((await page.request.post(origin+'/api/logout',{headers:{origin}})).status()).toBe(204)
+      await route.fulfill({status:401,body:''})
+    }else await route.abort()
   })
   await upload.getByLabel('Kampagnenname für ZIP').fill(title)
   await upload.getByRole('button',{name:'ZIP-Übernahme bestätigen',exact:true}).click()
-  await expect(upload.getByRole('alert')).toHaveText('Bestätigung fehlt. Dieselbe Übernahme erneut senden.')
-  await expect(upload.getByLabel('Kampagnenpaket ZIP')).toBeDisabled()
-  await upload.getByRole('button',{name:'Dieselbe Übernahme erneut senden',exact:true}).click()
+  await expect(upload.getByRole('alert')).toContainText(expired?'DM-Sitzung abgelaufen.':'Bestätigung fehlt.')
+  expect(await page.evaluate(()=>sessionStorage.getItem('spieltisch:zip-confirmation'))).toBe(sha256)
+  await page.unroute(endpoint)
+  if(expired){
+    expect((await page.request.get(receipt)).status()).toBe(401)
+    await upload.getByRole('link',{name:'Erneut anmelden'}).click()
+    await login()
+  }else await page.reload()
   await expect(upload.getByRole('status').filter({hasText:'Kampagne gespeichert.'})).toBeVisible()
-  const rows=(await get('/api/dm/campaigns')).filter((row:{name:string})=>row.name===title)
-  expect(rows).toEqual([{id:firstId,name:title}])
+  expect(await page.evaluate(()=>sessionStorage.getItem('spieltisch:zip-confirmation'))).toBeNull()
+  expect((await get('/api/dm/campaigns')).filter((row:{name:string})=>row.name===title)).toEqual([{id:firstId,name:title}])
+  expect(await(await page.request.get(receipt)).json()).toEqual({id:firstId})
+
+  const newTicket=(await(await page.request.post(base+'/preview',{headers,data:archive})).json()).ticket
+  expect(await(await page.request.post(endpoint,{headers:{...headers,'x-archive-ticket':newTicket},data:archive})).json()).toEqual({id:firstId})
+  const changedTicket=(await(await page.request.post(base+'/preview',{headers,data:changed})).json()).ticket
+  expect((await page.request.post(endpoint,{headers:{...headers,'x-archive-ticket':changedTicket},data:changed})).status()).toBe(409)
+  expect((await page.request.post(endpoint,{headers:{...headers,'x-archive-ticket':newTicket,'x-campaign-name':'Zweiter%20Name'},data:archive})).status()).toBe(409)
+  const otherPlan=zip(members({...plan,recipes:[{...plan.recipes[0],fee:77}]}))
+  const otherTicket=(await(await page.request.post(base+'/preview',{headers,data:otherPlan})).json()).ticket
+  expect((await page.request.post(endpoint,{headers:{...headers,'x-archive-ticket':otherTicket},data:otherPlan})).status()).toBe(409)
+
   const prefix='/api/dm/campaigns/'+firstId
   const items=(await get(prefix+'/items')).items
   expect(items).toEqual(expect.arrayContaining(blueprint.items.map(i=>expect.objectContaining({blueprintId:i.id,name:i.name,value:i.value,rarity:i.rarity}))))
   expect(items).toHaveLength(2)
-  expect((await get(prefix+'/shop')).recipes).toMatchObject([{inputName:'Rohstein',outputName:'Synthetischer Probestab'}])
+  expect((await get(prefix+'/shop')).recipes).toMatchObject([{inputName:'Rohstein',outputName:'Synthetischer Probestab',open:false}])
   await page.getByLabel('Gegenstand vergeben').selectOption({label:'Synthetischer Probestab'})
   await page.getByLabel('Details zu Synthetischer Probestab').click()
   await expect(page.getByText('6 Gold',{exact:true})).toBeVisible()
-  const replayHeaders={...headers,'x-import-request':contextHeaders!['x-import-request']}
-  expect(await(await page.request.post(endpoint,{headers:replayHeaders,data:archive})).json()).toEqual({id:firstId})
-  expect((await page.request.post(endpoint,{headers:{...replayHeaders,'x-archive-sha256':hash(changed)},data:changed})).status()).toBe(409)
-  expect((await page.request.post(endpoint,{headers:{...replayHeaders,'x-campaign-name':'Falscher%20Replay'},data:archive})).status()).toBe(409)
-  expect((await get(prefix+'/items')).items).toEqual(items)
   const player=await browser.newPage({viewport:{width:390,height:844}}),display=await browser.newPage()
   const post=(path:string,data:object)=>page.request.post(origin+path,{headers:{origin},data})
   try{
@@ -179,12 +207,22 @@ test('ZIP-Bestätigung bindet die Vorschau und bucht bei verlorener Antwort gena
     await player.goto(origin+'/player')
     await expect(player.getByRole('heading',{name:'Archivgast',exact:true})).toBeVisible()
     expect((await(await player.request.get(origin+'/api/player')).json()).inventory).toEqual([])
+    const playerShop=await player.request.get(origin+'/api/player/shop')
+    expect(playerShop.status()).toBe(200)
+    expect((await playerShop.json()).recipes).toEqual([])
+    await expect(player.getByText('Zurzeit keine offenen Rezepte.')).toBeVisible()
+    await page.getByRole('button',{name:'Rezept Synthetischer Probestab freigeben'}).click()
+    await expect(page.getByText('Rezept freigegeben.')).toBeVisible()
+    await player.reload()
+    await expect(player.getByRole('button',{name:'Synthetischer Probestab schmieden'})).toBeVisible()
     await page.getByRole('button',{name:'Beamer verbinden'}).click()
     await display.goto(await page.getByLabel('Beamerlink').inputValue())
     await expect(display.getByLabel('Schwarzbild')).toBeVisible()
     for(const role of [player,display]){
-      expect((await role.request.post(endpoint,{headers:replayHeaders,data:archive})).status()).toBe(401)
+      expect((await role.request.post(endpoint,{headers:{...headers,'x-archive-ticket':newTicket},data:archive})).status()).toBe(401)
+      expect((await role.request.get(receipt)).status()).toBe(401)
       expect((await role.request.get(origin+prefix+'/items')).status()).toBe(401)
     }
   }finally{await Promise.all([player.close(),display.close()])}
 })
+}
