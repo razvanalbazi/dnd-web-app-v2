@@ -131,7 +131,8 @@ function validatedV3(data:unknown):BlueprintV3{
 }
 function validatedV4(data:unknown):BlueprintV4{
   if(!exact(data,['version','items','recipes','classes','specializations'])||data.version!==4)invalid()
-  return {version:4,...profileItems(data,false),...readClassReferences(data.classes,data.specializations)}
+  const content=profileItems(data,false)
+  return {version:4,...content,...readClassReferences(data.classes,data.specializations,new Set(content.items.map(item=>item.id)))}
 }
 
 export function parseAnyBlueprint(raw:string):AnyBlueprint{
