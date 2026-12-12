@@ -1,3 +1,4 @@
+import {campaignArchives} from './campaign-archive.ts'
 import {ferryDemo} from './ferry-demo.ts'
 import {campaignBook} from './campaign-book.ts'
 import {quests} from './quests.ts'
@@ -95,6 +96,7 @@ if(db.prepare('PRAGMA user_version').get()?.user_version===11)db.exec(`BEGIN IMM
 handouts(app,db)
 shop(app,db)
 blueprints(app,db)
+campaignArchives(app)
 classProfiles(app,db)
 migrateEquipment(db)
 npcs(app,db)

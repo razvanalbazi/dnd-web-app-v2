@@ -78,6 +78,12 @@ Zum Import eine lokale Vorlagendatei auswählen, die Vorschau prüfen und einen 
 
 Die Vorlage dient als wiederverwendbarer Startpunkt. Für die Wiederherstellung eines laufenden Spielstands mit Figuren, Inventaren, Käufen und privaten Entwürfen ist die SQLite-Sicherung im Abschnitt zu Backup und Wiederherstellung vorgesehen.
 
+### ZIP-Paket prüfen
+
+Im Content Studio unter „ZIP-Paket vorprüfen“ ein ZIP bis 1 MiB auswählen. Unterstützt werden genau zwei reguläre JSON-Dateien im Archivstamm. `blueprint.json` enthält einen Kampagnenbauplan in V1 oder V2. `manifest.json` enthält `format: "spieltisch-campaign"`, `version: 1` und `files: {"blueprint.json": {"bytes": …, "sha256": "…"}}`. `bytes` und der kleingeschriebene SHA-256-Hexwert beziehen sich auf die unveränderten UTF-8-Bytes von `blueprint.json`. Das ZIP kann beispielsweise lokal mit `zip -X paket.zip manifest.json blueprint.json` erstellt werden. Verschlüsselung, Archivkommentare, Zusatzfelder, Medien und ausführbare Dateien werden abgewiesen.
+
+Die Vorschau zeigt die geprüften Mengen. Für eine bestätigte Übernahme den bestehenden JSON-Import mit `blueprint.json` verwenden. Die ZIP-Vorprüfung selbst legt keine Kampagne an und schaltet keine Ansichten frei.
+
 ## Kampagnenbuch im DM Studio
 
 Im NSC-Verzeichnis verwaltet die Spielleitung Name, Rolle und private Notizen je Kampagne. Unter Quests bleiben Entwürfe im DM Studio. Eine veröffentlichte Fassung erscheint bei zugewiesenen Spielern der Kampagne. Spätere Änderungen an Text oder Status werden mit einer erneuten Freigabe sichtbar.

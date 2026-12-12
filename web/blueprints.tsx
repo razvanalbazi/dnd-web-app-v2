@@ -1,3 +1,4 @@
+import {CampaignArchiveCheck} from './campaign-archive.js'
 import {CustomBuilder,CustomPreview} from './blueprint-v2.tsx'
 import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react'
 import {catalog,MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseBlueprint,type BlueprintV2,type Blueprint,type ItemKind} from '../shared/blueprint.ts'
@@ -179,6 +180,7 @@ export function ContentStudio({active,onCreated}:{active?:{id:string,name:string
   const [version,setVersion]=useState('1')
   return <section className="dm-admin-section" id="dm-content-studio" aria-label="Content Studio">
     <h2>Kampagnenbaupläne</h2><div className="blueprint-workbench"><div><label>Bauplanversion<select value={version} onChange={e=>setVersion(e.target.value)}><option value="1">V1 · Standardkatalog</option><option value="2">V2 · Eigene Gegenstände</option></select></label><Builder visible={version==='1'}/><CustomBuilder visible={version==='2'} download={download}/></div><Importer onCreated={onCreated}/></div>
+    <CampaignArchiveCheck/>
     {active&&<SavedBlueprint key={active.id} campaign={active}/>}
   </section>
 }
