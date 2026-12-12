@@ -993,6 +993,23 @@ test('Spielerkacheln zeigen ausschließlich ausdrücklich freigegebene Bilder ei
     expect((await first.request.get(imageUrl)).status()).toBe(404)
     await artwork.getByRole('button',{name:'Bild für Besitzer freigeben'}).click()
     await expect(target).toBeVisible()
+    const alternative=await sharp({create:{width:4,height:3,channels:3,background:'#745638'}}).webp().toBuffer()
+    const nextRevision=createHash('sha256').update(alternative).digest('hex')
+    const replaceImage=async (bytes:Buffer,sha256:string,replaceSha256:string)=>{
+      const entriesForRevision=[{...entries[0],bytes:bytes.length,sha256,replaceSha256}]
+      const archiveForRevision=zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify({
+        version:1,format:'spieltisch-item-artwork',entries:entriesForRevision
+      }))},{name:entries[0].file,bytes}])
+      const review=await (await zipPost('/item-artwork-archives/preview',archiveForRevision)).json()
+      expect(review.replaced).toBe(1)
+      expect((await zipPost('/item-artwork-archives/import',archiveForRevision,review.ticket)).status()).toBe(200)
+    }
+    await replaceImage(alternative,nextRevision,revision)
+    expect((await first.request.get(imageUrl)).status()).toBe(404)
+    await replaceImage(image,revision,nextRevision)
+    expect((await first.request.get(imageUrl)).status()).toBe(404)
+    expect((await create(base+'/item-artwork/'+registered.id+'/release',{expected:revision,release:true})).status()).toBe(204)
+    await expect(target).toBeVisible()
     const buyback=await (await create(base+'/shop',{action:'buyback',requestId:randomUUID(),itemId:registered.id,price:1,stock:1})).json()
     const {buyerScope}=await (await first.request.get(origin+'/api/player/shop')).json()
     expect((await first.request.post(origin+'/api/player/shop/sell',{headers,data:{
