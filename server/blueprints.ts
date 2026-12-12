@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto'
 import type {DatabaseSync} from 'node:sqlite'
 import type {FastifyInstance} from 'fastify'
-import {catalog,parseAnyBlueprint,parseUniqueJson,MAX_BLUEPRINT_V2_BYTES,type Blueprint,type BlueprintV2} from '../shared/blueprint.ts'
+import {catalog,parseAnyBlueprint,parseUniqueJson,MAX_BLUEPRINT_V2_BYTES,type AnyBlueprint} from '../shared/blueprint.ts'
 
 function migrate(db:DatabaseSync){
   if(![14,15].includes(Number(db.prepare('PRAGMA user_version').get()?.user_version)))return
@@ -37,11 +37,25 @@ export function migrateArchiveReceipts(db:DatabaseSync){
   }finally{if(db.isTransaction)db.exec('ROLLBACK')}
 }
 
+export function migrateItemCards(db:DatabaseSync){
+  if(db.prepare('PRAGMA user_version').get()?.user_version!==27)return
+  db.exec('BEGIN IMMEDIATE')
+  try{
+    if(db.prepare('PRAGMA user_version').get()?.user_version===27)db.exec(`
+      CREATE TABLE blueprint_item_cards(
+        campaign TEXT NOT NULL,item TEXT NOT NULL,card TEXT NOT NULL CHECK(json_valid(card)),
+        PRIMARY KEY(campaign,item),FOREIGN KEY(campaign,item) REFERENCES items(campaign,id)
+      );
+      PRAGMA user_version=28;`)
+    db.exec('COMMIT')
+  }finally{if(db.isTransaction)db.exec('ROLLBACK')}
+}
+
 export function archiveReceipt(db:DatabaseSync,digest:string){
   return db.prepare('SELECT campaign,name FROM campaign_blueprints WHERE source_digest=? ORDER BY rowid LIMIT 1').get(digest)
 }
 
-export function materialize(db:DatabaseSync,name:string,request:string,plan:Blueprint|BlueprintV2,sourceDigest:string|null=null){
+export function materialize(db:DatabaseSync,name:string,request:string,plan:AnyBlueprint,sourceDigest:string|null=null){
   const manifest=JSON.stringify(plan)
   db.exec('BEGIN IMMEDIATE')
   try{
@@ -63,14 +77,19 @@ export function materialize(db:DatabaseSync,name:string,request:string,plan:Blue
     const ids=new Map<string,string>()
     const item=db.prepare('INSERT INTO items(id,campaign,request,name,description) VALUES(?,?,?,?,?)')
     const detail=db.prepare('INSERT INTO blueprint_items(campaign,item,slug,rarity,value) VALUES(?,?,?,?,?)')
-    for(const entry of plan.items){
-      const id=randomUUID()
-      if(typeof entry==='string'){
+    const cards=db.prepare('INSERT INTO blueprint_item_cards(campaign,item,card) VALUES(?,?,?)')
+    if(plan.version===1){
+      for(const entry of plan.items){
+        const id=randomUUID()
         item.run(id,campaign,randomUUID(),catalog[entry].name,catalog[entry].description)
         ids.set(entry,id)
-      }else{
+      }
+    }else{
+      for(const entry of plan.items){
+        const id=randomUUID()
         item.run(id,campaign,randomUUID(),entry.name,'')
-        detail.run(campaign,id,entry.id,entry.rarity,entry.value)
+        if('prices' in entry)cards.run(campaign,id,JSON.stringify(entry))
+        else detail.run(campaign,id,entry.id,entry.rarity,entry.value)
         ids.set(entry.id,id)
       }
     }
@@ -100,14 +119,18 @@ export function blueprints(app:FastifyInstance,db:DatabaseSync){
     const limit={bodyLimit:6*MAX_BLUEPRINT_V2_BYTES+4096}
     routes.post('/api/dm/blueprints/export',limit,(req,res)=>{
       if(!hasFields(req.body,['source'])||typeof req.body.source!=='string')return res.code(400).send()
-      try{return parseAnyBlueprint(req.body.source)}catch{return res.code(400).send()}
+      try{
+        const plan=parseAnyBlueprint(req.body.source)
+        return plan.version===3?res.code(400).send():plan
+      }catch{return res.code(400).send()}
     })
     routes.post('/api/dm/blueprints/import',limit,(req,res)=>{
       const b=req.body
       if(!hasFields(b,['source','name','requestId'])||typeof b.source!=='string'||typeof b.name!=='string'||
         !b.name.trim()||b.name.trim().length>100||typeof b.requestId!=='string'||!uuid.test(b.requestId))return res.code(400).send()
-      let plan:Blueprint|BlueprintV2
+      let plan:AnyBlueprint
       try{plan=parseAnyBlueprint(b.source)}catch{return res.code(400).send()}
+      if(plan.version===3)return res.code(400).send()
       const id=materialize(db,b.name.trim(),b.requestId,plan)
       return id?{id}:res.code(409).send()
     })

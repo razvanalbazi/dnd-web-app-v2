@@ -182,8 +182,8 @@ export function CampaignArchiveCheck({onCreated}:{onCreated:(id:string)=>Promise
       <strong>ZIP-Paket geprüft.</strong>
       <p>Paketformat V{preview.archiveVersion} · Bauplan V{preview.blueprintVersion} · {preview.items} Gegenstände · {preview.recipes} Rezepte</p>
     </div>}
-    {preview?.blueprintVersion===1&&<p>Für die ZIP-Übernahme einen Bauplan V2 verwenden.</p>}
-    {preview?.blueprintVersion===2&&!created&&<form onSubmit={confirm}>
+    {preview?.blueprintVersion===1&&<p>Für die ZIP-Übernahme einen Bauplan V2 oder V3 verwenden.</p>}
+    {preview?.ticket&&!created&&<form onSubmit={confirm}>
       <label>Kampagnenname für ZIP<input value={name} maxLength={100} required disabled={busy||needsLogin} onChange={e=>setName(e.target.value)}/></label>
       <button disabled={busy||needsLogin||!name.trim()}>ZIP-Übernahme bestätigen</button>
     </form>}

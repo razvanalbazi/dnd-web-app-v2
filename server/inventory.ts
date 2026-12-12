@@ -1,3 +1,4 @@
+import {ownedItemProfile,type ItemCardProfile} from '../shared/blueprint-item.ts'
 import {equipmentEligibility,equippedProfiles} from './equipment.ts'
 import {validEquipment,type EquipmentProfile} from '../shared/equipment.ts'
 import { randomUUID } from 'node:crypto'
@@ -62,17 +63,19 @@ function migrate(db:DatabaseSync) {
 
 export function inventoryFor(db:DatabaseSync,characterId:string) {
   const eligible=equipmentEligibility(db,characterId)
-  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,e.profile,SUM(g.quantity) AS quantity,
+  return db.prepare(`SELECT i.id,i.name,i.description,b.rarity,b.value,bic.card,e.profile,SUM(g.quantity) AS quantity,
     COALESCE((SELECT t.equipped FROM treasury t WHERE t.character=g.character AND t.item=i.id AND t.action='equip' ORDER BY t.rowid DESC LIMIT 1),0) AS equipped
     FROM inventory_changes g JOIN items i ON i.id=g.item AND i.campaign=g.campaign
     LEFT JOIN item_equipment e ON e.item=i.id AND e.campaign=i.campaign
     LEFT JOIN blueprint_items b ON b.item=i.id AND b.campaign=i.campaign
+    LEFT JOIN blueprint_item_cards bic ON bic.item=i.id AND bic.campaign=i.campaign
     WHERE g.character=? GROUP BY i.id HAVING SUM(g.quantity)>0 ORDER BY i.name COLLATE NOCASE,i.id`).all(characterId).map(row=>{
       const profile=row.profile===null?undefined:JSON.parse(String(row.profile)) as EquipmentProfile
       const qualifies=profile?eligible(profile):false
       return {id:String(row.id),name:String(row.name),description:String(row.description),quantity:Number(row.quantity),equipped:row.equipped===1,
       ...(profile?{equipment:profile,eligible:qualifies,active:qualifies&&row.equipped===1}:{}),
-      ...(row.rarity===null?{}:{rarity:String(row.rarity),value:Number(row.value)})}
+      ...(row.rarity===null?{}:{rarity:String(row.rarity),value:Number(row.value)}),
+      ...(typeof row.card==='string'?{card:ownedItemProfile(JSON.parse(row.card) as ItemCardProfile)}:{})}
     })
 }
 
@@ -86,12 +89,13 @@ export function inventory(app:FastifyInstance,db:DatabaseSync) {
   const exists=(campaign:string)=>db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign)
   app.get<{Params:Campaign}>(path+'/items',(req,res)=>{
     if(!exists(req.params.campaign))return res.code(404).send()
-    const items=db.prepare(`SELECT i.id,i.name,i.description,b.slug,b.rarity,b.value,e.profile FROM items i
+    const items=db.prepare(`SELECT i.id,i.name,i.description,b.slug,b.rarity,b.value,bic.card,e.profile FROM items i
       LEFT JOIN item_equipment e ON e.campaign=i.campaign AND e.item=i.id
       LEFT JOIN blueprint_items b ON b.campaign=i.campaign AND b.item=i.id
+      LEFT JOIN blueprint_item_cards bic ON bic.item=i.id AND bic.campaign=i.campaign
       WHERE i.campaign=? ORDER BY i.name COLLATE NOCASE,i.id`).all(req.params.campaign)
-      .map(({id,name,description,slug,rarity,value,profile})=>({id,name,description,
-        ...(slug===null?{}:{blueprintId:slug,rarity,value}),...(profile===null?{}:{equipment:JSON.parse(String(profile))})}))
+      .map(({id,name,description,slug,rarity,value,profile,card})=>({id,name,description,
+        ...(slug===null?{}:{blueprintId:slug,rarity,value}),...(typeof card==='string'?{card:JSON.parse(card)}:{}),...(profile===null?{}:{equipment:JSON.parse(String(profile))})}))
     return {items}
   })
   app.post<{Params:Campaign,Body:TemplateInput}>(path+'/items',{bodyLimit:8192},(req,res)=>{

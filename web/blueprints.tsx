@@ -1,7 +1,7 @@
 import {CampaignArchiveCheck} from './campaign-archive.js'
 import {CustomBuilder,CustomPreview} from './blueprint-v2.tsx'
 import {useEffect,useRef,useState,type ChangeEvent,type FormEvent} from 'react'
-import {catalog,MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseBlueprint,type BlueprintV2,type Blueprint,type ItemKind} from '../shared/blueprint.ts'
+import {catalog,MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseBlueprint,type BlueprintV2,type AnyBlueprint,type Blueprint,type ItemKind} from '../shared/blueprint.ts'
 
 type Recipe=Blueprint['recipes'][number]
 type ImportRequest={name:string,source:string,requestId:string}
@@ -14,12 +14,12 @@ function readPending():ImportRequest|null{
     if(!raw)return null
     const pending=JSON.parse(raw)
     if(typeof pending.name!=='string'||typeof pending.requestId!=='string'||typeof pending.source!=='string')return null
-    parseAnyBlueprint(pending.source)
+    if(parseAnyBlueprint(pending.source).version===3)return null
     return pending
   }catch{return null}
 }
 
-function download(blueprint:Blueprint|BlueprintV2){
+function download(blueprint:AnyBlueprint){
   const blob=new Blob([JSON.stringify(blueprint)],{type:'application/json'})
   const url=URL.createObjectURL(blob)
   const link=document.createElement('a')
@@ -95,7 +95,7 @@ function Builder({visible}:{visible:boolean}){
 function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
   const [pending,setPending]=useState<ImportRequest|null>(readPending)
   const [source,setSource]=useState<string|null>(pending?.source??null)
-  const [preview,setPreview]=useState<Blueprint|BlueprintV2|null>(()=>pending?parseAnyBlueprint(pending.source):null)
+  const [preview,setPreview]=useState<Blueprint|BlueprintV2|null>(()=>{const plan=pending?parseAnyBlueprint(pending.source):null;return plan?.version===3?null:plan})
   const [name,setName]=useState(pending?.name??'')
   const [busy,setBusy]=useState(false),[status,setStatus]=useState(pending?'Importbestätigung ausstehend.':'')
   const [createdId,setCreatedId]=useState('')
@@ -116,7 +116,9 @@ function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
       if(file.size>MAX_BLUEPRINT_V2_BYTES)throw Error()
       const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())
       const validated=parseAnyBlueprint(raw)
-      if(seq===generation.current){setSource(raw);setPreview(validated)}
+      if(seq!==generation.current)return
+      if(validated.version===3){setStatus('Bauplan V3 über die ZIP-Vorprüfung importieren.');return}
+      setSource(raw);setPreview(validated)
     }catch{if(seq===generation.current)setStatus('Ungültige Bauplandatei. Bitte Dateiversion, Gegenstände, Rezeptverweise und Dateigröße prüfen (V1 bis 4 KiB, V2 bis 256 KiB).')}
   }
   async function openCreated(id:string){
@@ -160,7 +162,7 @@ function Importer({onCreated}:{onCreated:(id:string)=>Promise<void>}){
 }
 
 function SavedBlueprint({campaign}:{campaign:{id:string,name:string}}){
-  const [manifest,setManifest]=useState<Blueprint|BlueprintV2|null>(null)
+  const [manifest,setManifest]=useState<AnyBlueprint|null>(null)
   const [error,setError]=useState(false),[attempt,setAttempt]=useState(0)
   useEffect(()=>{
     const controller=new AbortController()

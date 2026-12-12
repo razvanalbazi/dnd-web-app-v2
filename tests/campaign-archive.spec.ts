@@ -285,3 +285,96 @@ test('Abgewiesener ZIP-Auftrag für Kampagne B öffnet nach Reload nicht Kampagn
   const rows=await(await page.request.get(origin+'/api/dm/campaigns')).json()
   expect(rows.filter((row:{name:string})=>[titleA,titleB].includes(row.name))).toEqual([{id:expect.any(String),name:titleA}])
 })
+
+test('V3 erhält Gegenstandsregeln und Preisarten, Spieler sehen nur persönlich zugewiesene Karten',async({page,browser})=>{
+  const source={
+    id:'Kit-04_B',name:'Synthetisches Lichtpulver',rarity:'Außergewöhnlich',kind:'Verbrauchsgegenstand',
+    category:'Reisebedarf',slot:null,stats:[{label:'Reichweite',text:'Meter um den Träger',value:7}],
+    requirements:['Nur bei freier Sicht verwenden.'],
+    effect:{title:'Lichtquelle',text:'Leuchtet für eine Runde.\nDann erlischt das Licht.',sourceExecution:'Synthetische Quellregel'},
+    timing:['Nach der Bewegung auswerten.'],
+    prices:{baseGold:12,saleGoldAtRank0:5,printedBuyGold:14,offerGold:16,status:'Geprüft',upgradeAllowed:false,
+      reference:'Synthetische private Preisreferenz',saleCardText:''},
+    source:{catalogue:'Testkatalog',legacyId:'P-4',anchor:'Synthetische private Fundstelle'}
+  }
+  const plan={version:3,items:[source],recipes:[]}
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden'}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin
+  const post=(path:string,data:object)=>page.request.post(origin+path,{headers:{origin},data})
+  expect((await post('/api/dm/blueprints/import',{source:JSON.stringify(plan),name:'JSON V3',requestId:randomUUID()})).status()).toBe(400)
+  const base=origin+'/api/dm/campaign-archives'
+  const headers={origin,'content-type':'application/zip'}
+  for(const bad of [
+    {...plan,items:[{...source,prices:{...source.prices,offerGold:'16'}}]},
+    {...plan,items:[{...source,source:{...source.source,externalFile:'../private'}}]},
+    {...plan,items:[source,{...source,name:'Doppelte ID'}]},
+    {...plan,recipes:[{input:source.id,output:'Fehlende-ID',quantity:1,fee:0}]}
+  ])expect((await page.request.post(base+'/preview',{headers,data:zip(members(bad))})).status()).toBe(400)
+
+  const title='Synthetische V3-Karten'
+  const buffer=zip(members(plan))
+  const upload=page.getByRole('region',{name:'ZIP-Vorprüfung'})
+  await upload.getByLabel('Kampagnenpaket ZIP').setInputFiles({name:'synthetisch.zip',mimeType:'application/zip',buffer})
+  await upload.getByRole('button',{name:'ZIP prüfen',exact:true}).click()
+  await expect(upload.getByRole('status')).toContainText('Bauplan V3')
+  await upload.getByLabel('Kampagnenname für ZIP').fill(title)
+  await upload.getByRole('button',{name:'ZIP-Übernahme bestätigen',exact:true}).click()
+  await expect(upload.getByText('Kampagne gespeichert.',{exact:true})).toBeVisible()
+  const campaigns=await(await page.request.get(origin+'/api/dm/campaigns')).json()
+  const prefix='/api/dm/campaigns/'+campaigns.find((row:{name:string})=>row.name===title).id
+  const {items}=await(await page.request.get(origin+prefix+'/items')).json()
+  expect(items).toMatchObject([{name:source.name,card:source}])
+  const persisted=await(await page.request.get(origin+prefix+'/blueprint')).json()
+  expect(persisted).toEqual(plan)
+  await page.getByLabel('Gegenstand vergeben').selectOption({label:source.name})
+  await page.getByLabel('Details zu '+source.name).click()
+  const card=page.getByLabel('Details zu '+source.name).locator('..')
+  for(const value of ['12 Gold','5 Gold','14 Gold','16 Gold',source.rarity,source.id,source.source.anchor,'Wirkung am Spieltisch manuell auswerten.']){
+    await expect(card.getByText(value,{exact:true})).toBeVisible()
+  }
+  expect((await post(prefix+'/characters',{name:'Synthetische Reisende',hp:9})).status()).toBe(204)
+  const character=(await(await page.request.get(origin+prefix)).json()).characters[0]
+  const player=await browser.newPage({viewport:{width:390,height:844}})
+  const display=await browser.newPage({viewport:{width:1280,height:720}})
+  try{
+    const {code}=await(await post(prefix+'/invite',{})).json()
+    expect((await player.request.post(origin+'/api/player/join',{headers:{origin},data:{code,name:'Testgast'}})).status()).toBe(204)
+    const member=(await(await page.request.get(origin+prefix)).json()).members[0]
+    expect((await post(prefix+'/members/'+member.id,{character:character.id})).status()).toBe(204)
+    await player.goto(origin+'/player')
+    await expect(player.getByText('Dein Inventar ist leer.')).toBeVisible()
+    const playerShop=await(await player.request.get(origin+'/api/player/shop')).json()
+    expect(playerShop.offers).toEqual([])
+
+    await page.reload()
+    await page.getByRole('button',{name:title,exact:true}).click()
+    await page.getByLabel('Gegenstand vergeben').selectOption({label:source.name})
+    const granted=page.waitForResponse(response=>response.url()===origin+prefix+'/grants'&&response.request().method()==='POST')
+    await page.getByRole('button',{name:'Gegenstand übergeben',exact:true}).click()
+    expect((await granted).status()).toBe(204)
+    await player.reload()
+    const ownCard=player.getByLabel('Details zu '+source.name)
+    await ownCard.click()
+    const own=ownCard.locator('..')
+    for(const value of ['12 Gold','5 Gold','14 Gold',source.rarity,'Wirkung am Spieltisch manuell auswerten.']){
+      await expect(own.getByText(value,{exact:true})).toBeVisible()
+    }
+    const sheet=await(await player.request.get(origin+'/api/player')).json()
+    expect(sheet.inventory).toHaveLength(1)
+    const {card:owned}=sheet.inventory[0]
+    expect(owned.effect).toEqual({title:source.effect.title,text:source.effect.text})
+    expect(owned.stats).toEqual(source.stats)
+    expect(owned.prices).toEqual({baseGold:12,saleGoldAtRank0:5,printedBuyGold:14})
+    expect(owned).not.toHaveProperty('source')
+    expect(owned).not.toHaveProperty('id')
+    expect((await player.request.get(origin+prefix+'/items')).status()).toBe(401)
+
+    await page.getByRole('button',{name:'Beamer verbinden'}).click()
+    await display.goto(await page.getByLabel('Beamerlink').inputValue())
+    await expect(display.getByLabel('Schwarzbild')).toBeVisible()
+    expect((await display.request.get(origin+prefix+'/items')).status()).toBe(401)
+  }finally{await Promise.all([player.close(),display.close()])}
+})

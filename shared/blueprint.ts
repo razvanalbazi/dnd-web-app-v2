@@ -1,3 +1,5 @@
+import {readItemCardProfile,sourceItemId,type ItemCardProfile} from './blueprint-item.ts'
+
 export const catalog = {
   iron: {name:'Eisenerz', description:'Ein Stück eisenhaltiges Gestein für den Schmelzofen.'},
   ingot: {name:'Eisenbarren', description:'Ein gegossener Barren als Rohling für die Schmiede.'},
@@ -75,6 +77,8 @@ export type BlueprintV2 = {
   items:{id:string,name:string,rarity:'common'|'uncommon'|'rare',value:number}[]
   recipes:{input:string,output:string,quantity:number,fee:number}[]
 }
+export type BlueprintV3={version:3,items:ItemCardProfile[],recipes:BlueprintV2['recipes']}
+export type AnyBlueprint=Blueprint|BlueprintV2|BlueprintV3
 export const MAX_BLUEPRINT_V2_BYTES=256*1024
 
 function validSlug(value:unknown):value is string{
@@ -95,23 +99,37 @@ function validatedV2(data:unknown):BlueprintV2{
     ids.add(i.id)
     return {id:i.id,name:i.name,rarity:i.rarity,value:i.value}
   })
+  return {version:2,items:items.sort((a,b)=>byId(a.id,b.id)),recipes:profileRecipes(data.recipes,ids,validSlug)}
+}
+
+function profileRecipes(raw:unknown[],ids:Set<string>,validId:(value:unknown)=>value is string):BlueprintV2['recipes']{
   const pairs=new Set<string>()
-  const recipes=data.recipes.map((r:unknown)=>{
-    if(!exact(r,['input','output','quantity','fee'])||!validSlug(r.input)||!validSlug(r.output)||r.input===r.output||
+  return raw.map(r=>{
+    if(!exact(r,['input','output','quantity','fee'])||!validId(r.input)||!validId(r.output)||r.input===r.output||
       !ids.has(r.input)||!ids.has(r.output)||!integer(r.quantity,1,99)||!integer(r.fee,0,999))invalid()
     const pair=r.input+'/'+r.output
     if(pairs.has(pair))invalid()
     pairs.add(pair)
     return {input:r.input,output:r.output,quantity:r.quantity,fee:r.fee}
-  })
-  return {version:2,items:items.sort((a,b)=>byId(a.id,b.id)),
-    recipes:recipes.sort((a,b)=>byId(a.input,b.input)||byId(a.output,b.output))}
+  }).sort((a,b)=>byId(a.input,b.input)||byId(a.output,b.output))
 }
 
-export function parseAnyBlueprint(raw:string):Blueprint|BlueprintV2{
+function validatedV3(data:unknown):BlueprintV3{
+  if(!exact(data,['version','items','recipes'])||data.version!==3||!Array.isArray(data.items)||
+    !data.items.length||data.items.length>512||!Array.isArray(data.recipes)||data.recipes.length>1024)invalid()
+  const items=data.items.map(readItemCardProfile).sort((a,b)=>byId(a.id,b.id))
+  const ids=new Set(items.map(item=>item.id))
+  if(ids.size!==items.length)invalid()
+  return {version:3,items,recipes:profileRecipes(data.recipes,ids,sourceItemId)}
+}
+
+export function parseAnyBlueprint(raw:string):AnyBlueprint{
   if(typeof raw!=='string'||raw.length>MAX_BLUEPRINT_V2_BYTES||new TextEncoder().encode(raw).length>MAX_BLUEPRINT_V2_BYTES)invalid()
   const data=parseUniqueJson(raw)
-  if(data && typeof data==='object' && 'version' in data && data.version===1)return parseBlueprint(raw)
+  if(data&&typeof data==='object'&&'version' in data){
+    if(data.version===1)return parseBlueprint(raw)
+    if(data.version===3)return validatedV3(data)
+  }
   return validatedV2(data)
 }
 export function parseBlueprintV2(raw:string):BlueprintV2{

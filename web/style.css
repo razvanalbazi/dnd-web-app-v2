@@ -44,3 +44,5 @@
 .display-map-controls>div {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;padding:0 .65rem .65rem}
 .display-map-controls button {margin:0}
 .display-map-controls output {padding:0 .35rem;font-variant-numeric:tabular-nums}
+
+.item-rule-text { white-space: pre-wrap; overflow-wrap: anywhere; }
