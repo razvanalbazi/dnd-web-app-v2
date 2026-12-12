@@ -1,4 +1,5 @@
-import {ENEMY_LIBRARY_SCHEMA_VERSION,enemyLibrary,migrateEnemyLibrary} from './enemy-batches.ts'
+import {ENEMY_PORTRAIT_SCHEMA_VERSION,migrateEnemyPortraits,enemyPortraitRoutes} from './enemy-portraits.ts'
+import {enemyLibrary,migrateEnemyLibrary} from './enemy-batches.ts'
 import {migrateNpcLibrary} from './npc-batches.ts'
 import {itemArtworkRoutes,migrateItemArtwork,migrateItemWebp,migratePlayerArtwork} from './item-artwork.ts'
 import {migratePortraitLibrary,migratePortraits,portraitRoutes} from './portraits.ts'
@@ -49,7 +50,7 @@ if(existsSync(dbPath)){
   try{version=Number(existing.prepare('PRAGMA user_version').get()?.user_version)}
   finally{existing.close()}
 }
-if(!Number.isInteger(version)||version<0||version>ENEMY_LIBRARY_SCHEMA_VERSION){
+if(!Number.isInteger(version)||version<0||version>ENEMY_PORTRAIT_SCHEMA_VERSION){
   throw Error('Unbekannte oder neuere Datenbankversion. Mit der passenden Studio-Version starten.')
 }
 mkdirSync(dir,{recursive:true,mode:0o700})
@@ -115,6 +116,8 @@ migratePlayerArtwork(db)
 migratePortraitLibrary(db)
 migrateNpcLibrary(db)
 migrateEnemyLibrary(db)
+migrateEnemyPortraits(db)
+enemyPortraitRoutes(app,db)
 enemyLibrary(app,db)
 portraitRoutes(app,db)
 itemArtworkRoutes(app,db)

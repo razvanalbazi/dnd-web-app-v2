@@ -45,7 +45,10 @@ export function enemyLibrary(app:FastifyInstance,db:DatabaseSync){
   app.get<{Params:{campaign:string}}>('/api/dm/campaigns/:campaign/enemy-library',(req,res)=>{
     const {campaign}=req.params
     if(!db.prepare('SELECT 1 FROM campaigns WHERE id=?').get(campaign))return res.code(404).send()
-    const rows=db.prepare("SELECT content FROM enemy_import_sources WHERE campaign=? ORDER BY json_extract(content,'$.name') COLLATE NOCASE,source_id").all(campaign)
-    return {enemies:rows.map(row=>JSON.parse(String(row.content)) as EnemyReference)}
+    const rows=db.prepare(`SELECT e.content,p.source_hash AS portraitRevision
+      FROM enemy_import_sources e LEFT JOIN enemy_portraits p ON p.campaign=e.campaign AND p.enemy=e.source_id
+      WHERE e.campaign=? ORDER BY json_extract(e.content,'$.name') COLLATE NOCASE,e.source_id`).all(campaign)
+    return {enemies:rows.map(row=>({...JSON.parse(String(row.content)) as EnemyReference,
+      ...(typeof row.portraitRevision==='string'?{portraitRevision:row.portraitRevision}:{})}))}
   })
 }

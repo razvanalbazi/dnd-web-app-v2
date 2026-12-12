@@ -1,3 +1,4 @@
+import {enemyPortraitBatch} from './enemy-portraits.ts'
 import {enemyImportBatch} from './enemy-batches.ts'
 import {readEnemyReferences} from '../shared/enemy-reference.ts'
 import {npcImportBatch} from './npc-batches.ts'
@@ -32,7 +33,7 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-type ArchiveContents='enemies.json'|'npcs.json'|'classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'
+type ArchiveContents='enemies.json'|'npcs.json'|'classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'|'enemy-portrait'
 const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp)$/
 const portraitFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp|jpeg)$/
 function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
@@ -42,7 +43,7 @@ function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
   const offset=zip.readUInt32LE(end+16),bytes=zip.readUInt32LE(end+12)
   const count=zip.readUInt16LE(end+10)
-  const artwork=filename==='item-artwork'||filename==='portrait-library'
+  const artwork=filename==='item-artwork'||filename==='portrait-library'||filename==='enemy-portrait'
   requireValid(artwork?count>=2&&count<=MAX_ITEM_ARTWORK_FILES+1:count===2,
     artwork?'Ein Bildpaket braucht 1 bis 32 Bilddateien und ein Manifest.':'Das Paket muss genau zwei Dateien enthalten.')
   requireValid(zip.readUInt32LE(end+4)===0&&zip.readUInt16LE(end+8)===count&&offset+bytes===end)
@@ -143,9 +144,9 @@ function readPortraitArchive(zip:Buffer):ImportedPortrait{
   catch{throw new InvalidArchive('Porträt-PNG nicht lesbar oder nicht unterstützt. Verwende nicht-interlaced 8-Bit-RGB/RGBA bis 5 MiB, höchstens 2048 Pixel pro Achse und insgesamt 2.097.152 Pixel. Als Zusatzdaten sind nur pHYs-Auflösungsangaben erlaubt. sRGB und gAMA werden nicht unterstützt.')}
 }
 
-async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'){
+async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library'|'enemy-portrait'){
   const files=readZip(zip,kind)
-  const targetKey=kind==='item-artwork'?'itemId':'classId'
+  const targetKey=kind==='item-artwork'?'itemId':kind==='enemy-portrait'?'enemyId':'classId'
   let manifest:unknown
   try{manifest=parseUniqueJson(utf8.decode(files.get('manifest.json')!))}
   catch{throw new InvalidArchive('Das Manifest ist kein gültiges UTF-8-JSON.')}
@@ -159,7 +160,7 @@ async function readMediaBatch(zip:Buffer,kind:'item-artwork'|'portrait-library')
     if(kind==='item-artwork'&&entry&&typeof entry==='object'&&Object.hasOwn(entry,'replaceSha256'))keys.push('replaceSha256')
     requireValid(record(entry,keys)&&sourceItemId(entry.id)&&sourceItemId(entry[targetKey])&&
       typeof entry.file==='string'&&typeof entry.sha256==='string'&&sha256.test(entry.sha256)&&
-      !sourceIds.has(entry.id)&&!(kind==='item-artwork'&&itemIds.has(String(entry[targetKey])))&&!names.has(entry.file),'Bildverweise müssen eindeutig sein.')
+      !sourceIds.has(entry.id)&&!(kind!=='portrait-library'&&itemIds.has(String(entry[targetKey])))&&!names.has(entry.file),'Bildverweise müssen eindeutig sein.')
     const replaceSha256=entry.replaceSha256
     requireValid(replaceSha256===undefined||(typeof replaceSha256==='string'&&sha256.test(replaceSha256)),'Ungültiger Hash des zu ersetzenden Bildes.')
     const data=files.get(entry.file)
@@ -269,7 +270,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
       })
     }
     let artworkBusy=false
-    for(const kind of ['item-artwork','portrait-library'] as const)for(const confirm of [false,true]){
+    for(const kind of ['item-artwork','portrait-library','enemy-portrait'] as const)for(const confirm of [false,true]){
       const path='/api/dm/campaigns/:campaign/'+kind+'-archives/'+(confirm?'import':'preview')
       scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_MEDIA_ARCHIVE_BYTES},async (req,res)=>{
         if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
@@ -288,11 +289,19 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           if(confirm&&!validTicket(req.headers['x-archive-ticket'],session,scope)){
             return res.code(409).send({error:'Den Bildstapel erneut für diese Kampagne vorprüfen.'})
           }
-          const result=kind==='item-artwork'?itemArtworkBatch(db,campaign,pictures.map(({target,mime,...picture})=>{
-            requireValid(mime!=='image/jpeg')
-            return {...picture,itemId:target,mime}
-          }),confirm):portraitBatch(db,campaign,pictures.map(({target,id,sha256,...picture})=>
-            ({...picture,classId:target,sourceId:id,sourceHash:sha256})),confirm)
+          let result:ReturnType<typeof itemArtworkBatch>
+          if(kind==='portrait-library'){
+            result=portraitBatch(db,campaign,pictures.map(({target,id,sha256,...picture})=>
+              ({...picture,classId:target,sourceId:id,sourceHash:sha256})),confirm)
+          }else{
+            const nonJpeg=pictures.map(({mime,...picture})=>{
+              requireValid(mime!=='image/jpeg')
+              return {...picture,mime}
+            })
+            result=kind==='item-artwork'
+              ?itemArtworkBatch(db,campaign,nonJpeg.map(({target,...picture})=>({...picture,itemId:target})),confirm)
+              :enemyPortraitBatch(db,campaign,nonJpeg.map(({target,...picture})=>({...picture,enemyId:target})),confirm)
+          }
           if(!result)return res.code(404).send({error:'Kampagne nicht gefunden.'})
           if(confirm&&result.conflicts.length)return res.code(409).send({...result,error:'Fehlende oder abweichende Medienverweise. Es wurde kein Bild übernommen.'})
           return {...result,...(!confirm&&!result.conflicts.length?{ticket:issueTicket(session,scope)}:{})}

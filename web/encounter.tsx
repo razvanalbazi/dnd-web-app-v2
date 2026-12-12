@@ -4,7 +4,7 @@ import {effectiveArmor,type BossPhase,type ConditionArmor,type HealingResult} fr
 import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react'
 
 type Hero = {id:string, name:string}
-type Fighter = Hero & {bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, maxHp?:number, portrait?:string|null, conditions?:string[]}
+type Fighter = Hero & {enemyTemplate?:{sourceId:string,partySize:number|null},bossPhase?:BossPhase,hp:number, armor:number,equipmentAttack?:number,equipmentArmor?:number,classArmor?:number,conditionArmor?:ConditionArmor[], initiative:number, hero:boolean, startingHp?:number, maxHp?:number, portrait?:string|null, conditions?:string[]}
 type Battle = {playerHealing?:HealingResult,
   fighters:Fighter[]
   turn:number
@@ -39,7 +39,9 @@ function BossSetup({index,suffix}:{index:number,suffix:string}){
   </div>
 }
 
-function EnemySetup({index,library}:{index:number,library:EnemyReference[]}){
+type EnemyTemplate=EnemyReference&{portraitRevision?:string}
+
+function EnemySetup({index,library,base}:{index:number,library:EnemyTemplate[],base:string}){
   const suffix=index===0?'':' '+(index+1)
   const [name,setName]=useState(''),[hp,setHp]=useState('10'),[armor,setArmor]=useState('10')
   const [selection,setSelection]=useState('')
@@ -59,14 +61,19 @@ function EnemySetup({index,library}:{index:number,library:EnemyReference[]}){
     return variant.partySize===null?'Grundprofil':variant.partySize+' Helden'
   }
   return <div className="dm-enemy-input">
-    {options.length>0&&<label>Gegnervorlage{suffix}<select value={selection} onChange={event=>apply(event.currentTarget.value)}>
+    {options.length>0&&<label>Gegnervorlage{suffix}<select name="enemyTemplate" value={selection} onChange={event=>apply(event.currentTarget.value)}>
       <option value="">Manuelle Eingabe</option>
-      {options.map(option=><option key={option.key} value={option.key}>{option.enemy.name} · {stats(option.variant)}</option>)}
+      {options.map(option=><option key={option.key} value={option.key}>{option.enemy.name} · {stats(option.variant)}
+        {options.some(other=>other!==option&&other.enemy.name===option.enemy.name&&other.variant.partySize===option.variant.partySize)
+          ?' · '+option.enemy.id:''}</option>)}
     </select></label>}
     <label>Gegnername{suffix}<input required name="enemy" maxLength={100} value={name} onChange={event=>setName(event.currentTarget.value)}/></label>
     <NumberField label={'Initiative Gegner'+suffix} name="enemyInitiative" value={0} min={-20} max={50}/>
     <label>Gegner-LP{suffix}<input name="hp" type="number" required min={1} max={9999} value={hp} onChange={event=>setHp(event.currentTarget.value)}/></label>
     <label>Gegner-Rüstungsklasse{suffix}<input name="armor" type="number" required min={1} max={50} value={armor} onChange={event=>setArmor(event.currentTarget.value)}/></label>
+    {chosen?.enemy.portraitRevision&&<img className="item-artwork-preview"
+      src={base+'/enemy-library/'+encodeURIComponent(chosen.enemy.id)+'/portrait?v='+encodeURIComponent(chosen.enemy.portraitRevision)}
+      alt={'Gegnerporträt zu '+chosen.enemy.name}/>}
     {chosen&&<details><summary>Private Gegnerregeln</summary>
       {(chosen.variant.hp===null||chosen.variant.armor===null)&&<p>Fehlende Kampfwerte vor dem Start selbst festlegen.</p>}
       <dl>{chosen.variant.values.map(value=><div key={value.label}><dt>{value.label}</dt><dd>{value.reference}</dd></div>)}</dl>
@@ -89,7 +96,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
   const [correctionChoice,setCorrectionChoice]=useState('')
   const [heroChoices,setHeroChoices]=useState<string[]|null>(null)
   const [enemyCount,setEnemyCount]=useState(1)
-  const [enemyTemplates,setEnemyTemplates]=useState<EnemyReference[]>([])
+  const [enemyTemplates,setEnemyTemplates]=useState<EnemyTemplate[]>([])
   const [enemyReload,refreshEnemies]=useState(0),[enemyError,setEnemyError]=useState('')
   const base='/api/dm/campaigns/'+encodeURIComponent(id)
   useEffect(()=>{
@@ -146,11 +153,16 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
     const data=new FormData(e.currentTarget)
     const action=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value
     const number=(key:string)=>Number(data.get(key))
-    const enemies=data.getAll('enemy').map((name,index)=>({
-      ...(data.has('bossEnabled'+index)?{bossPhase:{name:data.get('bossName'+index),threshold:number('bossThreshold'+index),armorDelta:number('bossArmor'+index)}}:{}),
-      name, hp:Number(data.getAll('hp')[index]), armor:Number(data.getAll('armor')[index]),
-      initiative:Number(data.getAll('enemyInitiative')[index]), portrait:data.getAll('enemyPortrait')[index]||null
-    }))
+    const templates=data.getAll('enemyTemplate')
+    const enemies=data.getAll('enemy').map((name,index)=>{
+      const [sourceId,party]=String(templates[index]??'').split(':')
+      return {
+        ...(sourceId?{enemyTemplate:{sourceId,partySize:party==='base'?null:Number(party)}}:{}),
+        ...(data.has('bossEnabled'+index)?{bossPhase:{name:data.get('bossName'+index),threshold:number('bossThreshold'+index),armorDelta:number('bossArmor'+index)}}:{}),
+        name,hp:Number(data.getAll('hp')[index]),armor:Number(data.getAll('armor')[index]),
+        initiative:Number(data.getAll('enemyInitiative')[index]),portrait:data.getAll('enemyPortrait')[index]||null
+      }
+    })
     const body={
       action, revision:battle?.revision??history[0]?.revision??0, requestId:crypto.randomUUID(),
       heroes:data.getAll('hero'), heroPortraits:data.getAll('heroPortrait').map(value=>value||null), initiatives:[...data.getAll('initiative').map(Number),...enemies.map(e=>e.initiative)], enemies, enemy:data.get('enemy'),
@@ -205,6 +217,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
     <h3>Begegnung</h3>
     <details><summary>Gegnerbibliothek</summary>
       <ArchiveBatch base={base} mode="enemies" onImported={()=>refreshEnemies(value=>value+1)}/>
+      <ArchiveBatch base={base} mode="enemyPortraits" onImported={()=>refreshEnemies(value=>value+1)}/>
       {enemyError&&<p role="alert">{enemyError}</p>}
     </details>
     <form onSubmit={submit}>
@@ -222,7 +235,7 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
         </div>
       </fieldset>
       <fieldset><legend>Gegner</legend>
-        {Array.from({length:enemyCount},(_,i)=><EnemySetup key={i} index={i} library={enemyTemplates}/>)}
+        {Array.from({length:enemyCount},(_,i)=><EnemySetup key={i} index={i} library={enemyTemplates} base={base}/>)}
         <div className="dm-roster-controls">
           <button type="button" disabled={busy||enemyCount>=12} onClick={()=>setEnemyCount(count=>count+1)}>Gegner hinzufügen</button>
           <button type="button" disabled={busy||enemyCount<=1} onClick={()=>setEnemyCount(count=>count-1)}>Letzten Gegner entfernen</button>
@@ -242,12 +255,15 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
         <ul>{battle.fighters.map((fighter,i)=>{
           const isActor=i===battle.turn
           const maximum=fighter.maxHp??fighter.startingHp
+          const template=fighter.enemyTemplate
+          const enemy=template?enemyTemplates.find(row=>row.id===template.sourceId):undefined
+          const variant=enemy?.variants.find(row=>row.partySize===template?.partySize)
           return <li key={fighter.id} className={isActor?'current-fighter':''}>
             <button type="button" disabled={isActor||busy} aria-label={isActor?fighter.name+' am Zug':fighter.name+' als Ziel wählen'}
               aria-pressed={!isActor&&target?.id===fighter.id} onClick={()=>setChoice(fighter.id)}>
-              <span className="fighter-portrait" aria-hidden="true">{fighter.portrait==='wanderer'
-                ?<img src="/art/wanderer.webp" alt=""/>
-                :<span>{fighter.hero?'◇':'△'}</span>}</span>
+              <span className="fighter-portrait" aria-hidden="true">{enemy?.portraitRevision
+                ?<img src={base+'/enemy-library/'+encodeURIComponent(enemy.id)+'/portrait?v='+encodeURIComponent(enemy.portraitRevision)} alt=""/>
+                :fighter.portrait==='wanderer'?<img src="/art/wanderer.webp" alt=""/>:<span>{fighter.hero?'◇':'△'}</span>}</span>
               <span className="initiative-value" aria-label={'Initiative '+fighter.initiative}>{fighter.initiative}</span>
               <span className="fighter-name"><b>{fighter.name}</b><small>{isActor?'Am Zug':target?.id===fighter.id?'Ziel gewählt':fighter.hero?'Held':'Gegner'}</small></span>
               <span className="fighter-hp">{fighter.hp} LP
@@ -256,6 +272,12 @@ export function Encounter({id, heroes, baseArmor, changed}:{id:string, heroes:He
                   title={fighter.hp+' von '+maximum+' LP'}/>}
               </span>
             </button>
+            {enemy&&variant&&<details><summary>Gegnerregeln für {fighter.name}</summary>
+              <p>{enemy.name} · {variant.partySize===null?'Grundprofil':variant.partySize+' Helden'} · {enemy.id}</p>
+              <dl>{variant.values.map(value=><div key={value.label}><dt>{value.label}</dt><dd>{value.reference}</dd></div>)}</dl>
+              <ul>{enemy.mechanics.map((rule,index)=><li className="item-rule-text" key={index}>{rule}</li>)}</ul>
+              <p>{enemy.execution}</p>
+            </details>}
             {fighter.hero&&<small>RK gesamt {effectiveArmor(fighter)}{!!fighter.equipmentAttack&&' · Waffenbonus +'+fighter.equipmentAttack}</small>}
             {!!fighter.conditions?.length&&<p className="fighter-conditions">{fighter.conditions.map(label=>{
               const delta=fighter.conditionArmor?.find(effect=>effect.name===label)?.delta

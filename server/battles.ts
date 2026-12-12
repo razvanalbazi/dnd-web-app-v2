@@ -1,3 +1,5 @@
+import type {EnemyReference} from '../shared/enemy-reference.ts'
+import {sourceItemId} from '../shared/blueprint-item.ts'
 import {enemyMaxHp,heroMaxHp} from './health.ts'
 import {armorProfile} from './armor-profiles.ts'
 import {ruleProfile} from './rule-profiles.ts'
@@ -7,8 +9,9 @@ import {normalizedBaseArmor,attackHits,effectiveArmor,enterBossPhaseAfterDamage,
 import type {FastifyInstance} from 'fastify'
 import type {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
-type EnemyInput={bossPhase?:BossPhaseConfig,name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
-type Fighter={bossPhase?:BossPhase,startingHp?:number,maxHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
+type EnemyTemplate={sourceId:string,partySize:number|null}
+type EnemyInput={enemyTemplate?:EnemyTemplate,bossPhase?:BossPhaseConfig,name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
+type Fighter={enemyTemplate?:EnemyTemplate,bossPhase?:BossPhase,startingHp?:number,maxHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
 type Battle={playerHealing?:HealingResult,acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
 type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
@@ -56,11 +59,18 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
     for(const [i,enemy] of enemies.entries()){
       if(!enemy||typeof enemy.name!=='string'||!enemy.name.trim()||enemy.name.length>100||
         !integer(enemy.hp,1,9999)||!integer(enemy.armor,1,50)||enemy.initiative!==b.initiatives[b.heroes.length+i]||!validPortrait(enemy.portrait))throw new RangeError()
+      const template=enemy.enemyTemplate
+      if(template!==undefined){
+        if(!template||typeof template!=='object'||Object.keys(template).length!==2||!sourceItemId(template.sourceId)||
+          (template.partySize!==null&&!integer(template.partySize,1,12)))throw new RangeError()
+        const row=db.prepare('SELECT content FROM enemy_import_sources WHERE campaign=? AND source_id=?').get(id,template.sourceId)
+        if(!row||!(JSON.parse(String(row.content)) as EnemyReference).variants.some(v=>v.partySize===template.partySize))throw new RangeError()
+      }
       const phase=enemy.bossPhase
       if(phase!==undefined && (!phase||typeof phase!=='object'||Object.keys(phase).some(k=>!['name','threshold','armorDelta'].includes(k))||
         typeof phase.name!=='string'||!phase.name.trim()||phase.name.length>48||/[\p{Cc}\p{Cf}]/u.test(phase.name)||
         !integer(phase.threshold,1,enemy.hp-1)||!integer(phase.armorDelta,-5,5)))throw new RangeError()
-      fighters.push({...(phase?{bossPhase:{name:phase.name.trim(),threshold:phase.threshold,armorDelta:phase.armorDelta,active:false,triggered:false}}:{}),
+      fighters.push({...(template?{enemyTemplate:{sourceId:template.sourceId,partySize:template.partySize}}:{}),...(phase?{bossPhase:{name:phase.name.trim(),threshold:phase.threshold,armorDelta:phase.armorDelta,active:false,triggered:false}}:{}),
         id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,maxHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
     }
     battle={fighters:fighters.sort((a,b)=>b.initiative-a.initiative),turn:0,round:1,revision,pending:null,log:['Begegnung begonnen.']}
