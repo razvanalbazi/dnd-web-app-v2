@@ -1,4 +1,3 @@
-import {SceneLibrary} from './scene-library.js'
 import {MapEditor,type Layers} from './map-editor.js'
 import {useEffect,useId,useRef,useState} from 'react'
 
@@ -160,7 +159,6 @@ export function Projection({id}:{id:string}){
  {measured&&target&&<p role="status">{usable?'Berechnete Rasterweite: '+suggested+' Pixel.':'Messwerte prüfen. Der Bereich beträgt 8 bis 240 Pixel.'}</p>}
  <button disabled={busy||!usable} onClick={()=>setGrid(suggested)}>Berechnung in Vorschau übernehmen</button>
  </details>}</details>
- <SceneLibrary key={id} campaign={id}/>
  {link&&<label>Beamerlink<input readOnly value={link} onFocus={e=>e.target.select()}/></label>}<p role="status">{status}</p></section>
 }
 export function Display(){

@@ -1,3 +1,4 @@
+import {SceneLibrary} from './scene-library.js'
 import {PortraitStudio} from './portraits.js'
 import {DemoStart,DemoGuide} from './ferry-demo.js'
 import {CampaignBook} from './campaign-book.js'
@@ -88,6 +89,7 @@ export function Campaigns(){
   {id:'dm-npcs',label:'NSC-Verzeichnis',symbol:'♧'},
   {id:'dm-quests',label:'Quests',symbol:'◇'},
   {id:'dm-handouts',label:'Handout',symbol:'▤'},
+  {id:'dm-scenes',label:'Szenen',symbol:'▧'},
   {id:'dm-chronicle',label:'Chronik',symbol:'▤'},
   {id:'dm-compendium',label:'Kompendium',symbol:'◇'},
   {id:'dm-access',label:'Spielerzugänge',symbol:'⚿'},
@@ -135,6 +137,7 @@ export function Campaigns(){
     <Npcs id={active.id}/>
     <QuestEditor id={active.id}/>
     <HandoutEditor id={active.id}/>
+    <section id="dm-scenes" className="dm-admin-section"><h3>Szenen</h3><SceneLibrary campaign={active.id}/></section>
     <Inventory id={active.id} characters={active.characters}/>
     <MerchantShop id={active.id}/>
     <CampaignBook id={active.id}/>
