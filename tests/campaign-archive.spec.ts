@@ -833,7 +833,7 @@ test('Belohnungen ohne freigegebene Handelswerte bleiben vergebbar und handelsge
   const first=card(1),second=card(2),zero=card(3)
   const {upgradeAllowed:_,...firstPrices}=first.prices
   const restricted=[
-    {...first,prices:{...firstPrices,baseGold:null,tradeMode:'unknown',status:'Preis ungeklärt'}},
+    {...first,prices:{...firstPrices,baseGold:null,status:'Preis ungeklärt'}},
     {...second,prices:{...second.prices,baseGold:null,tradeMode:'not-tradable',upgradeAllowed:'not-applicable',status:'Nicht handelbar'}},
     {...zero,prices:{...zero.prices,baseGold:0,saleGoldAtRank0:0,printedBuyGold:0,tradeMode:'tradable',upgradeAllowed:true}}
   ]
@@ -853,7 +853,8 @@ test('Belohnungen ohne freigegebene Handelswerte bleiben vergebbar und handelsge
   })).status()).toBe(200)
   const result=await (await page.request.get(base+'/items')).json()
   const imported=new Map<string,string>(result.items.map((row:{id:string,card:{id:string}})=>[row.card.id,row.id]))
-  expect(result.items.find((row:{id:string})=>row.id===imported.get(first.id)).card.prices.upgradeAllowed).toBeNull()
+  expect(result.items.find((row:{id:string})=>row.id===imported.get(first.id)).card.prices)
+    .toMatchObject({upgradeAllowed:null,tradeMode:'unknown'})
   const post=(path:string,data:object)=>page.request.post(base+path,{headers,data})
   for(const key of [first.id,second.id]){
     const itemId=imported.get(key)

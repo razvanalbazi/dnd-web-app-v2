@@ -51,7 +51,9 @@ export function readItemCardProfile(value:unknown):ItemCardProfile{
   const upgrade=prices.upgradeAllowed??null,tradeMode=prices.tradeMode
   if(typeof upgrade!=='boolean'&&upgrade!==null&&upgrade!=='not-applicable')invalid()
   if(tradeMode!==undefined&&tradeMode!=='tradable'&&tradeMode!=='unknown'&&tradeMode!=='not-tradable')invalid()
-  if(tradeMode==='not-tradable'&&[prices.printedBuyGold,prices.saleGoldAtRank0,prices.offerGold].some(value=>value!==null))invalid()
+  const noTradePrice=[prices.printedBuyGold,prices.saleGoldAtRank0,prices.offerGold].every(value=>value===null)
+  if((tradeMode==='not-tradable'&&!noTradePrice)||(tradeMode==='tradable'&&noTradePrice))invalid()
+  const effectiveTradeMode=tradeMode??(typeof upgrade!=='boolean'&&noTradePrice?'unknown':undefined)
   return {id:i.id,name:text(i.name,100),rarity:text(i.rarity,100),kind:text(i.kind,120),category:text(i.category,120),
     slot:i.slot===null?null:text(i.slot,80),stats:i.stats.map(stat=>{
       const s=object(stat,['label','text','value'])
@@ -61,7 +63,7 @@ export function readItemCardProfile(value:unknown):ItemCardProfile{
       sourceExecution:text(effect.sourceExecution,160)},timing:lines(i.timing),
     prices:{baseGold:number(prices.baseGold,0),saleGoldAtRank0:number(prices.saleGoldAtRank0,0),printedBuyGold:number(prices.printedBuyGold,0),
       offerGold:number(prices.offerGold,0),status:text(prices.status,160),upgradeAllowed:upgrade,
-      ...(tradeMode?{tradeMode}:{}),
+      ...(effectiveTradeMode?{tradeMode:effectiveTradeMode}:{}),
       reference:text(prices.reference,500),saleCardText:text(prices.saleCardText,2000,true)},
     source:{catalogue:text(source.catalogue,160),legacyId:text(source.legacyId,160,true),anchor:text(source.anchor,500,true)}}
 }
@@ -73,8 +75,9 @@ export function ownedItemProfile({rarity,kind,category,slot,stats,requirements,e
 
 export function itemOperationAllowed(card:ItemCardProfile|undefined,operation:'trade'|'craft-input'|'craft-output'){
   if(!card)return true
-  const {tradeMode,upgradeAllowed}=card.prices
+  const {tradeMode,upgradeAllowed,printedBuyGold,saleGoldAtRank0,offerGold}=card.prices
   if(tradeMode==='unknown'||tradeMode==='not-tradable')return false
+  if(typeof upgradeAllowed!=='boolean'&&printedBuyGold===null&&saleGoldAtRank0===null&&offerGold===null)return false
   if(operation!=='craft-input')return true
   if(upgradeAllowed===null||upgradeAllowed==='not-applicable')return false
   return tradeMode!=='tradable'||upgradeAllowed
