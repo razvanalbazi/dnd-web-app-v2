@@ -84,7 +84,15 @@ try{
  try{
   await backup(original,temp)
   const copy=new DatabaseSync(temp)
-  try{verify(copy);if(mode==='restore')copy.exec("BEGIN; DELETE FROM sessions; DELETE FROM members WHERE session IS NULL AND name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT;")}finally{copy.close()}
+  try{
+   verify(copy)
+   copy.exec('PRAGMA secure_delete=ON; BEGIN IMMEDIATE;')
+   for(const table of ['dm_devices','dm_credential','dm_attempts']){
+    if(copy.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))copy.exec('DELETE FROM '+table)
+   }
+   copy.exec("DELETE FROM sessions; DELETE FROM members WHERE name=''; UPDATE members SET session=NULL,invite=NULL,expires=0; UPDATE scenes SET session=NULL,invite=NULL,expires=NULL,sessionExpires=NULL; COMMIT; VACUUM;")
+   verify(copy)
+  }finally{copy.close()}
   chmodSync(temp,0o600);linkSync(temp,output)
  }finally{unlinkSync(temp)}
  console.log(mode==='backup'?'Sicherung erstellt.':'Wiederherstellung abgeschlossen.')

@@ -11,6 +11,9 @@
     "build": "vite build",
     "typecheck": "tsc",
     "test": "playwright test",
+    "studio": "node server/studio.ts start",
+    "studio:prepare": "node server/studio.ts prepare",
+    "studio:recover": "node server/dm-recovery.ts",
     "backup": "node server/backup.ts backup",
     "restore": "node server/backup.ts restore"
   },
