@@ -1236,3 +1236,68 @@ test('Importierte Gegner bleiben private Varianten mit editierbaren Startwerten 
     expect((await guest.request.get(url)).status()).toBe(401)
   }finally{await guest.close()}
 })
+
+test('Eine importierte Begegnung validiert ihre Besetzung und hält Kampfobjekte im privaten DM-Kampf',async({page,browser})=>{
+  const enemy={id:'Begegnungs-Wache',name:'Synthetische Wache',kind:'Wache',region:'Testbezirk',location:null,status:'Entwurf',
+    mechanics:['Manuelle Regel'],execution:'Manuell',portraitReference:null,sources:[],
+    variants:[{partySize:null,hp:12,armor:11,values:[]},{partySize:5,hp:20,armor:14,values:[]}]}
+  const encounter={id:'Test-Begegnung',name:'Synthetisches Tor',region:'Testbezirk',location:'Tor',trigger:'Manuell',
+    notes:'Private Vorbereitungsnotiz',status:'Vorlage',mapSource:'Map-Test',sourcePage:2,
+    variants:[{partySize:4,roster:[{enemyId:enemy.id,count:1}]},{partySize:5,roster:[{enemyId:enemy.id,count:2}]}],
+    objects:[{id:'Objekt-Test',name:'Testkristall',hp:6,armor:12,count:2,mode:'maximum',activation:'Manuell',effect:'Privater Testeffekt'}]}
+  const pack=(kind:string,key:string,content:unknown)=>{
+    const data=Buffer.from(JSON.stringify({version:1,[key]:[content]})),file=key+'.json'
+    const manifest={format:'spieltisch-'+kind+'-library',version:1,files:{[file]:{bytes:data.length,sha256:createHash('sha256').update(data).digest('hex')}}}
+    return zip([{name:'manifest.json',bytes:Buffer.from(JSON.stringify(manifest))},{name:file,bytes:data}])
+  }
+  await page.goto('/dm')
+  await page.getByLabel('DM-Zugangsschlüssel').fill(readFileSync(join(process.env.PW_DATA!,'dm-key'),'utf8'))
+  await page.getByRole('button',{name:'Anmelden',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Content Studio'})).toBeVisible()
+  const origin=new URL(page.url()).origin,headers={origin},zipHeaders={origin,'content-type':'application/zip'}
+  const name='Synthetische Begegnungsbibliothek'
+  const {id}=await (await page.request.post(origin+'/api/dm/campaigns',{headers,data:{name}})).json()
+  const base=origin+'/api/dm/campaigns/'+id,api=(path:string,data:object)=>page.request.post(base+path,{headers,data})
+  const get=async(path:string)=>(await (await page.request.get(base+path)).json())
+  const bytes=pack('encounter','encounters',encounter)
+  expect((await (await page.request.post(base+'/encounter-archives/preview',{headers:zipHeaders,data:bytes})).json()).conflicts)
+    .toEqual([encounter.id])
+  const enemies=pack('enemy','enemies',enemy)
+  const ticket=(await (await page.request.post(base+'/enemy-archives/preview',{headers:zipHeaders,data:enemies})).json()).ticket
+  expect((await page.request.post(base+'/enemy-archives/import',{headers:{...zipHeaders,'x-archive-ticket':ticket},data:enemies})).status()).toBe(200)
+  for(let i=1;i<=5;i++)expect((await api('/characters',{name:'Testfigur '+i,hp:10})).status()).toBe(204)
+  await page.reload()
+  await page.getByRole('button',{name,exact:true}).click()
+  await page.getByText('Begegnungsbibliothek',{exact:true}).click()
+  const panel=page.getByRole('region',{name:'Begegnungsstapel'})
+  await panel.getByLabel('Begegnungspaket ZIP').setInputFiles({name:'begegnung.zip',mimeType:'application/zip',buffer:bytes})
+  await panel.getByRole('button',{name:'Begegnungsstapel prüfen'}).click()
+  await expect(panel.getByText('1 neu · 0 unverändert · 0 Konflikte')).toBeVisible()
+  await panel.getByRole('button',{name:'Begegnungsstapel übernehmen'}).click()
+  await expect(panel.getByRole('status')).toContainText('1 Begegnungen übernommen')
+  for(let i=0;i<3;i++)await page.getByRole('button',{name:'Held hinzufügen'}).click()
+  await page.getByRole('combobox',{name:'Begegnungsvorlage',exact:true}).selectOption(encounter.id)
+  await page.getByRole('button',{name:'Variante für 5 Helden übernehmen'}).click()
+  await page.getByLabel('Testkristall · Auswahl bis 2').fill('1')
+  await expect(page.getByLabel('Gegner-LP',{exact:true})).toHaveValue('20')
+  await expect(page.getByLabel('Gegner-LP 2',{exact:true})).toHaveValue('20')
+  await page.getByLabel('Initiative Gegner',{exact:true}).fill('17')
+  await page.getByRole('button',{name:'Begegnung beginnen',exact:true}).click()
+  await expect.poll(async()=>(await get('/battle')).battle?.fighters?.length).toBe(7)
+  const objects=page.getByRole('region',{name:'Kampfobjekte'})
+  await expect(objects.getByText('RK 12 · 6 von 6 LP')).toBeVisible()
+  await objects.getByLabel('Neue LP für Testkristall 1').fill('2')
+  await objects.getByLabel('Grund',{exact:true}).fill('Physische Probe')
+  await objects.getByRole('button',{name:'Objekt-LP speichern'}).click()
+  await expect(objects.getByText('RK 12 · 2 von 6 LP')).toBeVisible()
+  const battle=(await get('/battle')).battle
+  expect(battle.encounter).toMatchObject({sourceId:encounter.id,partySize:5,objects:[{hp:2,hpMax:6}]})
+  const invalid=await api('/battle',{action:'object-hp',requestId:randomUUID(),revision:battle.revision,target:battle.encounter.objects[0].instance,amount:7,reason:'Obergrenze'})
+  expect(invalid.status()).toBe(400)
+  const guest=await browser.newPage()
+  try{
+    const {code}=await (await api('/invite',{})).json()
+    expect((await guest.request.post(origin+'/api/player/join',{headers,data:{code,name:'Gast im Begegnungstest'}})).status()).toBe(204)
+    expect((await guest.request.get(base+'/encounter-library')).status()).toBe(401)
+  }finally{await guest.close()}
+})

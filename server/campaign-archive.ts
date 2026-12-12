@@ -1,3 +1,5 @@
+import {encounterImportBatch} from './encounter-library.ts'
+import {readEncounterTemplates} from '../shared/encounter-template.ts'
 import {enemyPortraitBatch} from './enemy-portraits.ts'
 import {enemyImportBatch} from './enemy-batches.ts'
 import {readEnemyReferences} from '../shared/enemy-reference.ts'
@@ -19,7 +21,7 @@ import {archiveReceipt,materialize} from './blueprints.ts'
 import {MAX_BLUEPRINT_V2_BYTES,parseAnyBlueprint,parseUniqueJson} from '../shared/blueprint.ts'
 import {archiveOrderInput,MAX_CAMPAIGN_ARCHIVE_BYTES,MAX_MEDIA_ARCHIVE_BYTES,MAX_ITEM_ARTWORK_FILES,type CampaignArchivePreview} from '../shared/campaign-archive.ts'
 
-const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES],['classes.json',MAX_BLUEPRINT_V2_BYTES],['npcs.json',MAX_BLUEPRINT_V2_BYTES],['enemies.json',MAX_BLUEPRINT_V2_BYTES],['portrait.png',maxPortraitBytes]])
+const limits=new Map([['manifest.json',4096],['blueprint.json',MAX_BLUEPRINT_V2_BYTES],['classes.json',MAX_BLUEPRINT_V2_BYTES],['npcs.json',MAX_BLUEPRINT_V2_BYTES],['enemies.json',MAX_BLUEPRINT_V2_BYTES],['encounters.json',MAX_BLUEPRINT_V2_BYTES],['portrait.png',maxPortraitBytes]])
 const archiveType='application/zip'
 const directorySignature=0x02014b50
 const headerSignature=0x04034b50
@@ -33,11 +35,11 @@ function requireValid(condition:unknown,message='ZIP-Struktur ungültig oder nic
 }
 
 type Entry={name:string,flags:number,method:number,checksum:number,compressed:number,size:number,offset:number}
-type ArchiveContents='enemies.json'|'npcs.json'|'classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'|'enemy-portrait'
+type ArchiveContents='encounters.json'|'enemies.json'|'npcs.json'|'classes.json'|'blueprint.json'|'portrait.png'|'item-artwork'|'portrait-library'|'enemy-portrait'
 const artworkFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp)$/
 const portraitFilename=/^images\/[a-z0-9][a-z0-9_-]{0,63}\.(?:png|webp|jpeg)$/
 function directory(zip:Buffer,filename:ArchiveContents):{entries:Entry[],offset:number}{
-  const budget=filename==='blueprint.json'||filename==='classes.json'||(filename==='npcs.json'||filename==='enemies.json')?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
+  const budget=filename==='blueprint.json'||filename==='classes.json'||(filename==='npcs.json'||filename==='enemies.json'||filename==='encounters.json')?MAX_CAMPAIGN_ARCHIVE_BYTES:MAX_MEDIA_ARCHIVE_BYTES
   requireValid(zip.length>=22&&zip.length<=budget)
   const end=zip.length-22
   requireValid(zip.readUInt32LE(end)===endSignature&&zip.readUInt16LE(end+20)===0)
@@ -111,7 +113,7 @@ function record(value:unknown,keys:string[]):value is Record<string,unknown>{
     Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key))
 }
 
-function readPackage(zip:Buffer,filename:'blueprint.json'|'portrait.png'|'classes.json'|'npcs.json'|'enemies.json',formatVersion:1|2,format='spieltisch-campaign'){
+function readPackage(zip:Buffer,filename:'blueprint.json'|'portrait.png'|'classes.json'|'npcs.json'|'enemies.json'|'encounters.json',formatVersion:1|2,format='spieltisch-campaign'){
   const contents=readZip(zip,filename)
   const manifest=contents.get('manifest.json')!,data=contents.get(filename)!
   let m:unknown
@@ -338,7 +340,7 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
         }
       })
     }
-    for(const kind of ['npc','enemy'] as const)for(const confirm of [false,true]){
+    for(const kind of ['npc','enemy','encounter'] as const)for(const confirm of [false,true]){
       const path='/api/dm/campaigns/:campaign/'+kind+'-archives/'+(confirm?'import':'preview')
       scoped.post<{Params:{campaign:string},Body:Buffer}>(path,{bodyLimit:MAX_CAMPAIGN_ARCHIVE_BYTES},(req,res)=>{
         if(req.headers['content-type']?.split(';')[0].toLowerCase()!==archiveType||!Buffer.isBuffer(req.body)){
@@ -350,8 +352,8 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
           return res.code(409).send({error:'Die Bibliothek für diese Kampagne erneut vorprüfen.'})
         }
         try{
-          const recordsKey=kind==='npc'?'npcs':'enemies'
-          const {data}=readPackage(req.body,recordsKey==='npcs'?'npcs.json':'enemies.json',1,'spieltisch-'+kind+'-library')
+          const recordsKey=kind==='npc'?'npcs':kind==='enemy'?'enemies':'encounters'
+          const {data}=readPackage(req.body,`${recordsKey}.json`,1,'spieltisch-'+kind+'-library')
           let content:unknown
           try{content=parseUniqueJson(utf8.decode(data))}
           catch{throw new InvalidArchive('Die Bibliothek ist kein gültiges UTF-8-JSON.')}
@@ -362,9 +364,12 @@ export function campaignArchives(app:FastifyInstance,db:DatabaseSync,sessionId:(
             if(kind==='npc'){
               const records=readNpcReferences(references)
               apply=()=>npcImportBatch(db,campaign,records,confirm)
-            }else{
+            }else if(kind==='enemy'){
               const records=readEnemyReferences(references)
               apply=()=>enemyImportBatch(db,campaign,records,confirm)
+            }else{
+              const records=readEncounterTemplates(references)
+              apply=()=>encounterImportBatch(db,campaign,records,confirm)
             }
           }catch{throw new InvalidArchive('Die Bibliothek enthält ungültige oder doppelte Vorlagen.')}
           const result=apply()

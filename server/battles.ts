@@ -1,3 +1,4 @@
+import type {EncounterObject,EncounterTemplate} from '../shared/encounter-template.ts'
 import type {EnemyReference} from '../shared/enemy-reference.ts'
 import {sourceItemId} from '../shared/blueprint-item.ts'
 import {enemyMaxHp,heroMaxHp} from './health.ts'
@@ -12,9 +13,42 @@ import {randomUUID} from 'node:crypto'
 type EnemyTemplate={sourceId:string,partySize:number|null}
 type EnemyInput={enemyTemplate?:EnemyTemplate,bossPhase?:BossPhaseConfig,name:string,hp:number,armor:number,initiative:number,portrait?:string|null}
 type Fighter={enemyTemplate?:EnemyTemplate,bossPhase?:BossPhase,startingHp?:number,maxHp?:number,portrait?:string,id:string,name:string,hp:number,initiative:number,armor:number,hero:boolean,conditions?:string[],conditionArmor?:ConditionArmor[]}
-type Battle={playerHealing?:HealingResult,acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
-type Input={enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
+type Battle={encounter?:ActiveEncounter,playerHealing?:HealingResult,acted?:string[],playerActionsEnabled?:boolean,playerAttack?:{actor:string,target:string,hit:boolean,origin:"dm"|"player"},fighters:Fighter[],turn:number,round:number,revision:number,pending:string|null,log:string[]}
+type ObjectState=Omit<EncounterObject,'count'|'mode'>&{instance:string,hpMax:number}
+type ActiveEncounter={sourceId:string,partySize:number,name:string,mapSource:string|null,objects:ObjectState[]}
+type EncounterInput={sourceId:string,partySize:number,counts:{id:string,count:number}[]}
+type Input={encounterTemplate?:EncounterInput,enabled?:boolean,enemies?:EnemyInput[],heroPortraits?:(string|null)[],action:string,revision:number,requestId:string,heroes:string[],initiatives:number[],enemy:string,hp:number,armor:number,target:string,roll:number,modifier:number,amount:number,reason:string,condition:string,armorDelta?:number}
 const integer=(n:number,min:number,max:number)=>Number.isSafeInteger(n)&&n>=min&&n<=max
+function activeEncounter(db:DatabaseSync,campaign:string,preset:EncounterInput,heroes:string[],enemies:EnemyInput[]):ActiveEncounter{
+  if(!preset||typeof preset!=='object'||Object.keys(preset).length!==3||!sourceItemId(preset.sourceId)||
+    preset.partySize!==heroes.length||!Array.isArray(preset.counts))throw new RangeError()
+  const row=db.prepare('SELECT content FROM encounter_import_sources WHERE campaign=? AND source_id=?').get(campaign,preset.sourceId)
+  if(!row)throw new RangeError()
+  const template=JSON.parse(String(row.content)) as EncounterTemplate
+  const variant=template.variants.find(entry=>entry.partySize===preset.partySize)
+  if(!variant)throw new RangeError()
+  const counts=new Map<string,number>()
+  for(const entry of preset.counts){
+    if(!entry||Object.keys(entry).length!==2||!sourceItemId(entry.id)||counts.has(entry.id)||
+      !template.objects.some(object=>object.id===entry.id&&object.mode!=='fixed'&&integer(entry.count,0,object.count)))throw new RangeError()
+    counts.set(entry.id,entry.count)
+  }
+  const roster=new Map<string,number>()
+  for(const enemy of enemies){
+    const source=enemy.enemyTemplate
+    if(!source||(source.partySize!==null&&source.partySize!==preset.partySize))throw new RangeError()
+    const linked=db.prepare('SELECT content FROM enemy_import_sources WHERE campaign=? AND source_id=?').get(campaign,source.sourceId)
+    if(!linked)throw new RangeError()
+    const profile=JSON.parse(String(linked.content)) as EnemyReference
+    if(source.partySize===null&&profile.variants.some(entry=>entry.partySize===preset.partySize))throw new RangeError()
+    roster.set(source.sourceId,(roster.get(source.sourceId)??0)+1)
+  }
+  if(roster.size!==variant.roster.length||variant.roster.some(entry=>entry.count!==roster.get(entry.enemyId)))throw new RangeError()
+  const objects=template.objects.flatMap(({count,mode,...object})=>Array.from({length:mode==='fixed'?count:counts.get(object.id)??0},
+    ()=>({...object,instance:randomUUID(),hpMax:object.hp})))
+  return {sourceId:template.id,partySize:preset.partySize,name:template.name,mapSource:template.mapSource,objects}
+}
+
 export function battles(app:FastifyInstance,db:DatabaseSync){
  if(db.prepare('PRAGMA user_version').get()?.user_version===3)db.exec(`BEGIN;
  CREATE TABLE battles(campaign TEXT PRIMARY KEY REFERENCES campaigns(id),state TEXT NOT NULL);
@@ -73,7 +107,8 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       fighters.push({...(template?{enemyTemplate:{sourceId:template.sourceId,partySize:template.partySize}}:{}),...(phase?{bossPhase:{name:phase.name.trim(),threshold:phase.threshold,armorDelta:phase.armorDelta,active:false,triggered:false}}:{}),
         id:randomUUID(),name:enemy.name.trim(),hp:enemy.hp,startingHp:enemy.hp,maxHp:enemy.hp,armor:enemy.armor,initiative:enemy.initiative,hero:false,portrait:enemy.portrait??undefined})
     }
-    battle={fighters:fighters.sort((a,b)=>b.initiative-a.initiative),turn:0,round:1,revision,pending:null,log:['Begegnung begonnen.']}
+    const encounter=b.encounterTemplate===undefined?undefined:activeEncounter(db,id,b.encounterTemplate,b.heroes,enemies)
+    battle={...(encounter?{encounter}:{}),fighters:fighters.sort((a,b)=>b.initiative-a.initiative),turn:0,round:1,revision,pending:null,log:['Begegnung begonnen.']}
    }else{
     if(!battle)throw new RangeError()
     const actor=battle.fighters[battle.turn],target=battle.fighters.find(f=>f.id===b.target)
@@ -150,6 +185,13 @@ export function battles(app:FastifyInstance,db:DatabaseSync){
       if(target.hero)db.prepare('UPDATE characters SET hp=? WHERE id=? AND campaign=?').run(target.hp,target.id,id)
       battle.log.push(target.name+': '+before+' → '+target.hp+' LP · '+(b.action==='damage'?'Schaden '+b.amount:'Korrektur: '+b.reason.trim()))
       if(b.action==='damage')enterBossPhaseAfterDamage(target,before,battle.log)
+      break
+     }
+     case 'object-hp':{
+      const object=battle.encounter?.objects.find(row=>row.instance===b.target)
+      if(!object||!integer(b.amount,0,object.hpMax)||typeof b.reason!=='string'||!b.reason.trim()||b.reason.length>120)throw new RangeError()
+      object.hp=b.amount
+      battle.log.push('Kampfobjekt '+object.name+': '+object.hp+'/'+object.hpMax+' LP · '+b.reason.trim())
       break
      }
      case 'finish':battle.log.push('Begegnung abgeschlossen.');break
